@@ -24,7 +24,8 @@ export default defineConfig({
   plugins: [
     dts({
       // A `.d.ts` in a `"type": "module"` package is read as ESM, so `require` needs `.d.cts`.
-      // vite-plugin-dts 5.0.2 ignores `entryRoot`, so the `src/` path segment stays for now.
+      // package.json points to `dist/types/src/`. Without `entryRoot`, the plugin removes `src/`.
+      entryRoot: '.',
       outDirs: [
         'dist/types',
         { dir: 'dist/types-cjs', moduleFormat: 'cjs' }
