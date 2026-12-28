@@ -1,19 +1,12 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as jd from './index';
-import { Err, formatIssuePath, Ok, Result } from './index';
-
-const expectErrWithIssues = <a>(
-  result: Result<a>,
-  expectedIssues: ReadonlyArray<{
-    message: string;
-    path: ReadonlyArray<string | number>;
-  }>
-) => {
-  expect(result).toBeInstanceOf(Err);
-  expect((result as Err<a>).issues).toEqual(expectedIssues);
-};
-const expectOk = <a>(result: Result<a>) => expect(result).toBeInstanceOf(Ok);
+import { formatIssuePath, Ok } from './index';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // ---------------------------------------------------------------------------
 // Section 1 - one simple failure test per decoder
@@ -220,11 +213,12 @@ describe('error handling', () => {
 // ---------------------------------------------------------------------------
 describe('decoders that never fail', () => {
   it('succeed() returns Ok on any input', () => {
-    expectOk(jd.succeed().decode(Symbol('nope')));
+    const input = Symbol('nope');
+    expectOk(jd.succeed().decode(input), input);
   });
 
   it('constant() returns Ok even on mismatching input', () => {
-    expectOk(jd.constant(true).decode('hello'));
+    expectOk(jd.constant(true).decode('hello'), true);
   });
 
   it('fallback() swallows the failure and returns the default', () => {
@@ -264,7 +258,7 @@ describe('issue path formatting', () => {
     const error = thrown as Error;
     expect(error.message).toBe('items[0]: "x" is not a valid number');
     // The structured issues remain available on `cause`, unchanged.
-    expect(error.cause).toEqual([
+    expectIssues(error.cause, [
       { message: '"x" is not a valid number', path: ['items', 0] }
     ]);
   });
@@ -282,7 +276,7 @@ describe('issue path formatting', () => {
     expect(thrown).toBeInstanceOf(Error);
     const error = thrown as Error;
     expect(error.message).toBe('users[0].email: 42 is not a valid string');
-    expect(error.cause).toEqual([
+    expectIssues(error.cause, [
       { message: '42 is not a valid string', path: ['users', 0, 'email'] }
     ]);
   });

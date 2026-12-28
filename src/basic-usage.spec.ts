@@ -1,27 +1,12 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Err, FromDecoder, Ok, ok, type Result } from './index';
-
-// ---------------------------------------------------------------------------
-// Helpers (mirrors the pattern from ts-data-json.spec.ts)
-// ---------------------------------------------------------------------------
-
-const expectOk = <T>(result: Result<T>, expectedValue: T) => {
-  expect(result).toBeInstanceOf(Ok);
-  expect(result).toEqual(ok(expectedValue));
-};
-
-const expectErrWithIssues = <T>(
-  result: Result<T>,
-  expectedIssues: ReadonlyArray<{
-    message: string;
-    path: ReadonlyArray<string | number>;
-  }>
-) => {
-  expect(result).toBeInstanceOf(Err);
-  expect((result as Err<T>).issues).toEqual(expectedIssues);
-};
+import { FromDecoder } from './index';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // ---------------------------------------------------------------------------
 // Simple Types
@@ -336,7 +321,7 @@ describe('basic-usage -- handling results', () => {
 
     expect(result.isOk()).toBe(false);
     if (!result.isOk()) {
-      expect(result.issues).toEqual([
+      expectIssues(result.issues, [
         { message: '"bad" is not a valid number', path: ['id'] },
         { message: '42 is not a valid string', path: ['name'] }
       ]);

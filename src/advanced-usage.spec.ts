@@ -1,27 +1,8 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Decoder, Err, err, FromDecoder, Ok, ok, Result } from './index';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const expectOk = <T>(result: Result<T>, expectedValue: T) => {
-  expect(result).toBeInstanceOf(Ok);
-  expect(result).toEqual(ok(expectedValue));
-};
-
-const expectErrWithIssues = <T>(
-  result: Result<T>,
-  expectedIssues: ReadonlyArray<{
-    message: string;
-    path: ReadonlyArray<string | number>;
-  }>
-) => {
-  expect(result).toBeInstanceOf(Err);
-  expect((result as Err<T>).issues).toEqual(expectedIssues);
-};
+import { Decoder, err, FromDecoder, ok } from './index';
+import { expectErrWithIssues, expectOk } from '../test/assert-result';
 
 // ---------------------------------------------------------------------------
 // Custom Decoders

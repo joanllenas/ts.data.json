@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as JsonDecoder from './index';
+import { expectErrWithIssues } from '../test/assert-result';
 
 // Mirrors assets/documents/v5-migration.md. Each `describe` is one section of the guide.
 
 describe('v5-migration -- decode() no longer throws on unusual input', () => {
   it('returns an Err for a BigInt', () => {
-    expect(JsonDecoder.string().decode(10n)).toEqual(
-      JsonDecoder.err([{ message: '10n is not a valid string', path: [] }])
-    );
+    expectErrWithIssues(JsonDecoder.string().decode(10n), [
+      { message: '10n is not a valid string', path: [] }
+    ]);
   });
 
   it('lets an exception from a map callback reach the caller', () => {
@@ -36,11 +37,9 @@ describe('v5-migration -- rejected values are rendered differently', () => {
   });
 
   it('escapes an unknown key in objectStrict', () => {
-    expect(JsonDecoder.objectStrict({}).decode({ 'a"b': 1 })).toEqual(
-      JsonDecoder.err([
-        { message: 'Unknown key "a\\"b" found in strict object', path: [] }
-      ])
-    );
+    expectErrWithIssues(JsonDecoder.objectStrict({}).decode({ 'a"b': 1 }), [
+      { message: 'Unknown key "a\\"b" found in strict object', path: [] }
+    ]);
   });
 });
 
@@ -49,13 +48,11 @@ describe('v5-migration -- discriminatedUnion rejects an object or array tag', ()
     const shapeDecoder = JsonDecoder.discriminatedUnion('kind', {
       circle: JsonDecoder.object({ radius: JsonDecoder.number() })
     });
-    expect(shapeDecoder.decode({ kind: ['circle'], radius: 5 })).toEqual(
-      JsonDecoder.err([
-        {
-          message: '"kind" must be one of "circle", but got ["circle"]',
-          path: ['kind']
-        }
-      ])
-    );
+    expectErrWithIssues(shapeDecoder.decode({ kind: ['circle'], radius: 5 }), [
+      {
+        message: '"kind" must be one of "circle", but got ["circle"]',
+        path: ['kind']
+      }
+    ]);
   });
 });

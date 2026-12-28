@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as J from './index';
 import * as M from './mini';
+import { expectErrWithIssues, expectOk } from '../test/assert-result';
 
 // Inputs that made `decode()` throw in 4.x, and inputs that need special rendering in the message.
 // Every case runs through both entry points.
@@ -172,9 +173,9 @@ const cases: Case[] = [
 describe('decode() returns an Err for', () => {
   for (const { name, main, mini, input, message } of cases) {
     it(name, () => {
-      const expected = J.err([{ message, path: [] }]);
-      expect(main().decode(input())).toEqual(expected);
-      expect(M.decode(mini(), input())).toEqual(expected);
+      const expected = [{ message, path: [] }];
+      expectErrWithIssues(main().decode(input()), expected);
+      expectErrWithIssues(M.decode(mini(), input()), expected);
     });
   }
 
@@ -223,14 +224,14 @@ describe('discriminatedUnion tags', () => {
   for (const [name, kind, rendered] of rejectedTags) {
     it(`rejects ${name}`, () => {
       const json = { kind, radius: 1 };
-      const expected = J.err([
+      const expected = [
         {
           message: `"kind" must be one of "circle", but got ${rendered}`,
           path: ['kind']
         }
-      ]);
-      expect(mainUnion.decode(json)).toEqual(expected);
-      expect(M.decode(miniUnion, json)).toEqual(expected);
+      ];
+      expectErrWithIssues(mainUnion.decode(json), expected);
+      expectErrWithIssues(M.decode(miniUnion, json), expected);
     });
   }
 
@@ -239,10 +240,8 @@ describe('discriminatedUnion tags', () => {
       true: J.object({ data: J.string() }),
       1: J.object({ code: J.number() })
     });
-    expect(responses.decode({ tag: true, data: 'x' })).toEqual(
-      J.ok({ data: 'x' })
-    );
-    expect(responses.decode({ tag: 1, code: 2 })).toEqual(J.ok({ code: 2 }));
+    expectOk(responses.decode({ tag: true, data: 'x' }), { data: 'x' });
+    expectOk(responses.decode({ tag: 1, code: 2 }), { code: 2 });
   });
 });
 
