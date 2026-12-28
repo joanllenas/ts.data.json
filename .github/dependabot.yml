@@ -1,0 +1,33 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # The default for a library widens the range, so it also keeps the old version.
+    versioning-strategy: increase
+    groups:
+      minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      # @vitest/coverage-v8 requires the exact same version of vitest.
+      # Every other major update gets its own pull request.
+      vitest-major:
+        patterns:
+          - vitest
+          - '@vitest/*'
+        update-types:
+          - major
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - '*'
