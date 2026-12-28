@@ -78,7 +78,7 @@ for (const { dir, declaration, extension } of trees) {
 
 console.log(`fix-declaration-specifiers: rewrote ${total} specifiers`);
 
-// CI runs no other declaration check before `npm publish`, so this one must fail the build.
+// `npm run beta` runs no other declaration check before it publishes, so this one must fail the build.
 if (unresolved.length > 0) {
   console.error(
     'fix-declaration-specifiers: these specifiers have no declaration file:'

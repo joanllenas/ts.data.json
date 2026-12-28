@@ -1,12 +1,14 @@
 name: CI/CD Pipeline
 
 on:
-  pull_request:  # Triggers on PRs to master
+  pull_request:  # Triggers on PRs to master and v5
     branches:
       - master
-  push:  # Triggers when a PR is merged into master
+      - v5
+  push:  # Triggers when a PR is merged into master or v5. Only master publishes.
     branches:
       - master
+      - v5
 
 jobs:
   ci:
@@ -18,8 +20,17 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # The release job builds the package with the same Node version.
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
       - name: Install Dependencies
         run: npm ci
+
+      - name: Run Type Check
+        run: npm run typecheck
 
       - name: Run Linter
         run: npm run lint
@@ -39,6 +50,19 @@ jobs:
       - name: Build Project
         run: npm run build
 
+      # The next three steps read dist/, so they must run after the build.
+      - name: Test the Built Package
+        run: npm run test:dist
+
+      - name: Check the Package Contents
+        run: npm run check:pack
+
+      - name: Check the Types in Consumer Projects
+        run: npm run check:consumer
+
+      - name: Check Docs
+        run: npm run docs:check
+
       # The docs job runs after npm publish, so a broken docs build must fail here first.
       - name: Build Docs
         run: npm run docs
@@ -46,9 +70,11 @@ jobs:
       - name: Check if Version Exists on NPM
         id: version_check
         run: |
-          CURRENT_VERSION=$(npm view ts.data.json version || echo "0.0.0")
           NEW_VERSION=$(node -p "require('./package.json').version")
-          if [ "$CURRENT_VERSION" == "$NEW_VERSION" ]; then
+          # `npm view ts.data.json version` returns only the latest tag, so it never finds a beta.
+          # If the registry does not answer, this line stops the job.
+          PUBLISHED_VERSIONS=$(npm view ts.data.json versions --json)
+          if jq --exit-status --arg version "$NEW_VERSION" 'any(. == $version)' <<< "$PUBLISHED_VERSIONS" > /dev/null; then
             echo "Version $NEW_VERSION already exists on NPM. Skipping publish."
             echo "::warning::Version $NEW_VERSION already exists on NPM. The package won't be published unless you update the version in package.json"
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
@@ -90,8 +116,17 @@ jobs:
         run: npm run build
 
       # Authenticates via the OIDC id-token; provenance is generated automatically.
+      # npm refuses to publish a prerelease without a tag.
+      # Do not add `--tag latest` to the other case. An explicit tag turns off the npm check
+      # that stops an older version from replacing a newer latest.
       - name: Publish to NPM
-        run: npm publish
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish --tag beta
+          else
+            npm publish
+          fi
 
   docs:
     name: Publish Docs
