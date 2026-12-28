@@ -1,8 +1,36 @@
 import type { DecodingIssue } from './result';
 
+const MAX_RENDERED_LENGTH = 100;
+
+/**
+ * Renders a value for an issue message. Never throws, and cuts the text at {@link MAX_RENDERED_LENGTH} characters.
+ *
+ * @internal
+ */
+export const renderValue = (value: unknown): string => {
+  let rendered: string;
+  try {
+    if (typeof value === 'bigint') {
+      rendered = `${value}n`;
+    } else if (typeof value === 'number' || typeof value === 'symbol') {
+      // `JSON.stringify` returns "null" for NaN and Infinity, and undefined for a symbol.
+      rendered = String(value);
+    } else {
+      // The result is undefined for `undefined`, a function, and an object whose `toJSON` returns undefined.
+      rendered = JSON.stringify(value) ?? typeof value;
+    }
+  } catch {
+    // Circular, too deeply nested, contains a BigInt, or has a `toJSON` or getter that throws.
+    rendered = typeof value;
+  }
+  return rendered.length > MAX_RENDERED_LENGTH
+    ? `${rendered.slice(0, MAX_RENDERED_LENGTH)}...`
+    : rendered;
+};
+
 /** @internal */
 export const primitiveError = (value: any, tag: string): DecodingIssue[] => [
-  { message: `${JSON.stringify(value)} is not a valid ${tag}`, path: [] }
+  { message: `${renderValue(value)} is not a valid ${tag}`, path: [] }
 ];
 
 /** @internal */
@@ -11,3 +39,17 @@ export const prependPath = (
   segment: string | number
 ): DecodingIssue[] =>
   issues.map(issue => ({ ...issue, path: [segment, ...issue.path] }));
+
+/**
+ * Appends one issue at a time. `target.push(...issues)` throws a RangeError when the list is very long.
+ *
+ * @internal
+ */
+export const appendIssues = (
+  target: DecodingIssue[],
+  issues: ReadonlyArray<DecodingIssue>
+): void => {
+  for (const issue of issues) {
+    target.push(issue);
+  }
+};

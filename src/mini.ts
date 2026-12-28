@@ -385,7 +385,10 @@ export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
 // ---------------------------------------------------------------------------
 
 /**
- * Runs a decoder and returns a {@link Result} (never throws).
+ * Runs a decoder and returns a {@link Result}.
+ *
+ * Does not throw on invalid input. An exception from a {@link map} or {@link flatMap} callback, or from a getter in the input, reaches the caller.
+ * So does the `RangeError` of a {@link lazy} or {@link allOf} decoder when the input is circular or nested too deeply.
  *
  * @category Entry Point
  *

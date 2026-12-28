@@ -100,7 +100,7 @@ const userDecoder = J.object({
 
 type User = J.FromDecoder<typeof userDecoder>; // { id: number; name: string }
 
-J.decode(userDecoder, json); // Result<User>, never throws
+J.decode(userDecoder, json); // Result<User>, an Err on failure
 J.parse(userDecoder, json); // User, throws on failure
 J.map(J.string(), iso => new Date(iso)); // instead of .map()
 ```

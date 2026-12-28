@@ -234,6 +234,10 @@ if (!result.isOk()) {
 }
 ```
 
+A rejected value longer than 100 characters is cut in the message and ends with `...`.
+
+`decode()` does not throw on invalid data. Only two kinds of exception reach the caller: one thrown by your own code, such as a `map` callback, and a call stack overflow when `lazy` or `allOf` reads very deeply nested or circular input.
+
 ## Type Inference
 
 You can use the `FromDecoder` type to infer types from decoders:

@@ -14,7 +14,12 @@
 
 import { ok, err, type DecodingIssue } from '../utils/result';
 import type { DecodeFn } from './runtime';
-import { primitiveError, prependPath } from '../utils/errors';
+import {
+  appendIssues,
+  primitiveError,
+  prependPath,
+  renderValue
+} from '../utils/errors';
 import type { EmptyObject } from './types';
 
 export type { EmptyObject } from './types';
@@ -105,7 +110,7 @@ export function nullFn(): DecodeFn<null> {
   return (json: any) =>
     json === null
       ? ok(null)
-      : err([{ message: `${JSON.stringify(json)} is not null`, path: [] }]);
+      : err([{ message: `${renderValue(json)} is not null`, path: [] }]);
 }
 
 /** @internal */
@@ -113,9 +118,7 @@ export function undefinedFn(): DecodeFn<undefined> {
   return (json: any) =>
     json === undefined
       ? ok(undefined)
-      : err([
-          { message: `${JSON.stringify(json)} is not undefined`, path: [] }
-        ]);
+      : err([{ message: `${renderValue(json)} is not undefined`, path: [] }]);
 }
 
 /** @internal */
@@ -140,7 +143,7 @@ export function literalFn<const T>(value: T): DecodeFn<T> {
       ? ok<T>(value)
       : err<T>([
           {
-            message: `${JSON.stringify(json)} is not exactly ${JSON.stringify(value)}`,
+            message: `${renderValue(json)} is not exactly ${renderValue(value)}`,
             path: []
           }
         ]);
@@ -180,7 +183,7 @@ export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
         if (result.isOk()) {
           arr.push(result.value);
         } else {
-          allIssues.push(...prependPath(result.issues, i));
+          appendIssues(allIssues, prependPath(result.issues, i));
         }
       }
       if (allIssues.length > 0) {
@@ -212,7 +215,7 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
         if (result.isOk()) {
           arr.push(result.value);
         } else {
-          allIssues.push(...prependPath(result.issues, i));
+          appendIssues(allIssues, prependPath(result.issues, i));
         }
       }
       if (allIssues.length > 0) {
@@ -237,7 +240,7 @@ export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
         if (r.isOk()) {
           result[field.key] = r.value;
         } else {
-          allIssues.push(...prependPath(r.issues, field.key));
+          appendIssues(allIssues, prependPath(r.issues, field.key));
         }
       }
       if (allIssues.length > 0) {
@@ -263,7 +266,7 @@ export function objectStrictFn<T>(
       for (const key in json) {
         if (!allowedKeys.has(key)) {
           allIssues.push({
-            message: `Unknown key "${key}" found in strict object`,
+            message: `Unknown key ${renderValue(key)} found in strict object`,
             path: []
           });
         }
@@ -275,7 +278,7 @@ export function objectStrictFn<T>(
         if (r.isOk()) {
           result[field.key] = r.value;
         } else {
-          allIssues.push(...prependPath(r.issues, field.key));
+          appendIssues(allIssues, prependPath(r.issues, field.key));
         }
       }
       if (allIssues.length > 0) {
@@ -300,7 +303,7 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
           if (result.isOk()) {
             obj[key] = result.value;
           } else {
-            allIssues.push(...prependPath(result.issues, key));
+            appendIssues(allIssues, prependPath(result.issues, key));
           }
         }
       }
@@ -422,7 +425,7 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
           memberInput = result.value;
         }
       } else {
-        allIssues.push(...result.issues);
+        appendIssues(allIssues, result.issues);
       }
     }
     if (allIssues.length > 0) {
@@ -491,13 +494,15 @@ export function discriminatedUnionFn(
       return err(primitiveError(json, 'object'));
     }
     const tag = json[discriminant];
-    if (!Object.prototype.hasOwnProperty.call(mapping, tag)) {
+    // An object tag would be converted to a string. That can throw, and it makes `['circle']` match `circle`.
+    const isObjectTag = Object(tag) === tag;
+    if (isObjectTag || !Object.prototype.hasOwnProperty.call(mapping, tag)) {
       const expected = Object.keys(mapping)
         .map(key => JSON.stringify(key))
         .join(', ');
       return err([
         {
-          message: `"${discriminant}" must be one of ${expected}, but got ${JSON.stringify(tag)}`,
+          message: `"${discriminant}" must be one of ${expected}, but got ${renderValue(tag)}`,
           path: [discriminant]
         }
       ]);
