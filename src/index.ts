@@ -44,10 +44,12 @@ export { fallback } from './schemas/fallback';
 
 // Results
 export {
+  customIssue,
   Err,
   err,
   Ok,
   ok,
   type Result,
-  type DecodingIssue
+  type DecodingIssue,
+  type DecodingIssueCode
 } from './utils/result';

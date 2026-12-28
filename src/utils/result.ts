@@ -6,22 +6,80 @@
  */
 
 /**
- * A single decoding failure with a human-readable message and the path from
+ * Identifies the kind of failure. The values are stable, so code can compare them.
+ *
+ * | Code                 | Reported by                                                                         |
+ * | -------------------- | ----------------------------------------------------------------------------------- |
+ * | `invalid_type`       | Every decoder that expects one type, such as `string`, `array` or `object`          |
+ * | `invalid_literal`    | `literal`                                                                           |
+ * | `invalid_enum_value` | `enumeration`                                                                       |
+ * | `invalid_length`     | `tuple`, when the number of items is wrong                                          |
+ * | `unknown_key`        | `objectStrict`                                                                      |
+ * | `invalid_tag`        | `discriminatedUnion`                                                                |
+ * | `no_match`           | `oneOf`, and an issue that joins alternatives with different codes                  |
+ * | `custom`             | `fail` and {@link customIssue}                                                      |
+ */
+export type DecodingIssueCode =
+  | 'invalid_type'
+  | 'invalid_literal'
+  | 'invalid_enum_value'
+  | 'invalid_length'
+  | 'unknown_key'
+  | 'invalid_tag'
+  | 'no_match'
+  | 'custom';
+
+/**
+ * A single decoding failure: what failed, and the path from
  * the root of the decoded value to the field that failed.
  *
  * @example
  * ```typescript
  * // A failure at users[2].name would look like:
- * const issue: DecodingIssue = { message: 'null is not a valid string', path: ['users', 2, 'name'] };
+ * const issue: DecodingIssue = {
+ *   code: 'invalid_type',
+ *   message: 'null is not a valid string',
+ *   path: ['users', 2, 'name'],
+ *   expected: 'string',
+ *   received: null
+ * };
  * ```
  */
 export interface DecodingIssue {
+  readonly code: DecodingIssueCode;
+  /** Text for people. It can change in any release, so compare `code` instead. */
   readonly message: string;
   /**
    * Path segments from the decoded root to the failing field.
    * An empty array means the failure is at the root level.
    */
   readonly path: ReadonlyArray<string | number>;
+  /** Describes the accepted value. Absent when the decoder cannot describe it. */
+  readonly expected?: string;
+  /** The rejected value itself, not a copy and not rendered as text. */
+  readonly received?: unknown;
+}
+
+/**
+ * Creates an issue with the code `custom`, for decoders that you write yourself.
+ *
+ * @param message - Describes the failure.
+ * @param path - The path to the failing field. The default is the root.
+ *
+ * @example
+ * ```typescript
+ * const evenDecoder = new JsonDecoder.Decoder<number>(json =>
+ *   typeof json === 'number' && json % 2 === 0
+ *     ? JsonDecoder.ok(json)
+ *     : JsonDecoder.err([JsonDecoder.customIssue('Expected an even number')])
+ * );
+ * ```
+ */
+export function customIssue(
+  message: string,
+  path: ReadonlyArray<string | number> = []
+): DecodingIssue {
+  return { code: 'custom', message, path };
 }
 
 /**
@@ -98,9 +156,9 @@ export class Err<T> {
    *
    * @example
    * ```typescript
-   * const result: Result<number> = err([{ message: 'Invalid input', path: [] }]);
+   * const result: Result<number> = err([customIssue('Invalid input')]);
    * const mapped: Result<string> = result.map(x => x.toString());
-   * // mapped = Err([{ message: "Invalid input", path: [] }])
+   * // mapped = Err([{ code: 'custom', message: 'Invalid input', path: [] }])
    * ```
    */
   map<O>(_fn: (value: T) => O): Result<O> {
@@ -115,7 +173,7 @@ export class Err<T> {
    *
    * @example
    * ```typescript
-   * const result: Result<number> = err([{ message: "Invalid input", path: [] }]);
+   * const result: Result<number> = err([customIssue('Invalid input')]);
    * if (!result.isOk()) {
    *   // TypeScript knows result.issues exists here
    *   console.log(result.issues);
@@ -160,8 +218,8 @@ export function ok<T>(value: T): Result<T> {
  *
  * @example
  * ```typescript
- * const result = JsonDecoder.err<number>([{ message: "Invalid number", path: ["age"] }]);
- * // result.issues === [{ message: "Invalid number", path: ["age"] }]
+ * const result = JsonDecoder.err<number>([JsonDecoder.customIssue('Invalid number', ['age'])]);
+ * // result.issues is [{ code: 'custom', message: 'Invalid number', path: ['age'] }]
  * ```
  */
 export function err<T>(issues: ReadonlyArray<DecodingIssue>): Result<T> {

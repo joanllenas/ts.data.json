@@ -16,13 +16,13 @@ You can easily replicate the string decoder:
 
 ```typescript
 import * as JsonDecoder from 'ts.data.json';
-import { ok, err } from 'ts.data.json';
+import { customIssue, ok, err } from 'ts.data.json';
 
 const myStringDecoder: JsonDecoder.Decoder<string> = new JsonDecoder.Decoder((json: unknown) => {
   if (typeof json === 'string') {
     return ok(json);
   } else {
-    return err([{ message: 'Expected a string', path: [] }]);
+    return err([customIssue('Expected a string')]);
   }
 });
 
@@ -240,7 +240,7 @@ strictUserDecoder.decode({
   name: 'John',
   extra: 'field'
 });
-// Err({ issues: [{ message: 'Unknown key "extra" found in strict object', path: [] }] })
+// Err({ issues: [{ message: 'Unknown key "extra" found in strict object', path: ['extra'] }] })
 ```
 
 ## Record Decoding

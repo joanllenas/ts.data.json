@@ -24,6 +24,8 @@ type Case = {
   mini: () => M.Decoder<unknown>;
   input: () => unknown;
   message: string;
+  /** The default is the root. */
+  path?: string[];
 };
 
 /** The two `Decoder` types are incompatible on purpose, so the shared schema calls need one cast. */
@@ -166,14 +168,15 @@ const cases: Case[] = [
     name: 'an unknown key longer than the limit',
     ...both(schemas => schemas.objectStrict({})),
     input: () => ({ ['k'.repeat(1_000_000)]: 1 }),
-    message: `Unknown key "${'k'.repeat(99)}... found in strict object`
+    message: `Unknown key "${'k'.repeat(99)}... found in strict object`,
+    path: ['k'.repeat(1_000_000)]
   }
 ];
 
 describe('decode() returns an Err for', () => {
-  for (const { name, main, mini, input, message } of cases) {
+  for (const { name, main, mini, input, message, path = [] } of cases) {
     it(name, () => {
-      const expected = [{ message, path: [] }];
+      const expected = [{ message, path }];
       expectErrWithIssues(main().decode(input()), expected);
       expectErrWithIssues(M.decode(mini(), input()), expected);
     });

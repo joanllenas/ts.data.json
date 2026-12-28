@@ -61,7 +61,7 @@ export type DecoderObjectStrict<T> = {
  * });
  *
  * userDecoder.decode({name: 'John', age: 30}); // Ok<User>
- * userDecoder.decode({name: 'John', age: 30, extra: 'field'}); // Err with issues: [{ message: 'Unknown key "extra" found in strict object', path: [] }]
+ * userDecoder.decode({name: 'John', age: 30, extra: 'field'}); // Err with issues: [{ message: 'Unknown key "extra" found in strict object', path: ['extra'] }]
  * ```
  *
  * @example

@@ -65,7 +65,7 @@ describe('mini: data structures', () => {
   it('objectStrict rejects unknown keys', () => {
     const decoder = Mini.objectStrict({ name: Mini.string() });
     expectErrWithIssues(Mini.decode(decoder, { name: 'x', extra: 1 }), [
-      { message: 'Unknown key "extra" found in strict object', path: [] }
+      { message: 'Unknown key "extra" found in strict object', path: ['extra'] }
     ]);
   });
 

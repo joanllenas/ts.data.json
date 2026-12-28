@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Decoder, err, FromDecoder, ok } from './index';
+import { customIssue, Decoder, err, FromDecoder, ok } from './index';
 import { expectErrWithIssues, expectOk } from '../test/assert-result';
 
 // ---------------------------------------------------------------------------
@@ -14,7 +14,7 @@ describe('advanced-usage -- custom decoders', () => {
       if (typeof json === 'string') {
         return ok(json);
       } else {
-        return err([{ message: 'Expected a string', path: [] }]);
+        return err([customIssue('Expected a string')]);
       }
     });
 
@@ -305,7 +305,12 @@ describe('advanced-usage -- strict object validation', () => {
   it('fails when the object has an unknown extra key', () => {
     expectErrWithIssues(
       strictUserDecoder.decode({ id: 1, name: 'John', extra: 'field' }),
-      [{ message: 'Unknown key "extra" found in strict object', path: [] }]
+      [
+        {
+          message: 'Unknown key "extra" found in strict object',
+          path: ['extra']
+        }
+      ]
     );
   });
 });

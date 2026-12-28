@@ -62,7 +62,11 @@ import {
 export { Ok, Err, ok, err, type Result } from './utils/result';
 
 /** @category Error Handling */
-export { type DecodingIssue } from './utils/result';
+export {
+  customIssue,
+  type DecodingIssue,
+  type DecodingIssueCode
+} from './utils/result';
 
 /** @category Error Handling */
 export { formatIssuePath } from './internal/runtime';

@@ -12,7 +12,7 @@
  * @internal
  */
 
-import { ok, err, type DecodingIssue } from '../utils/result';
+import { customIssue, err, ok, type DecodingIssue } from '../utils/result';
 import type { DecodeFn } from './runtime';
 import {
   appendIssues,
@@ -110,7 +110,15 @@ export function nullFn(): DecodeFn<null> {
   return (json: any) =>
     json === null
       ? ok(null)
-      : err([{ message: `${renderValue(json)} is not null`, path: [] }]);
+      : err([
+          {
+            code: 'invalid_type',
+            message: `${renderValue(json)} is not null`,
+            path: [],
+            expected: 'null',
+            received: json
+          }
+        ]);
 }
 
 /** @internal */
@@ -118,7 +126,15 @@ export function undefinedFn(): DecodeFn<undefined> {
   return (json: any) =>
     json === undefined
       ? ok(undefined)
-      : err([{ message: `${renderValue(json)} is not undefined`, path: [] }]);
+      : err([
+          {
+            code: 'invalid_type',
+            message: `${renderValue(json)} is not undefined`,
+            path: [],
+            expected: 'undefined',
+            received: json
+          }
+        ]);
 }
 
 /** @internal */
@@ -133,18 +149,22 @@ export function succeedFn(): DecodeFn<any> {
 
 /** @internal */
 export function failFn<T>(error: string): DecodeFn<T> {
-  return () => err<T>([{ message: error, path: [] }]);
+  return () => err<T>([customIssue(error)]);
 }
 
 /** @internal */
 export function literalFn<const T>(value: T): DecodeFn<T> {
+  const expected = renderValue(value);
   return (json: any) =>
     json === value
       ? ok<T>(value)
       : err<T>([
           {
-            message: `${renderValue(json)} is not exactly ${renderValue(value)}`,
-            path: []
+            code: 'invalid_literal',
+            message: `${renderValue(json)} is not exactly ${expected}`,
+            path: [],
+            expected,
+            received: json
           }
         ]);
 }
@@ -156,7 +176,7 @@ export function enumerationFn<E>(enumObj: object): DecodeFn<E> {
     if (enumValue !== undefined) {
       return ok<E>(enumValue);
     }
-    return err<E>(primitiveError(json, 'enum value'));
+    return err<E>(primitiveError(json, 'enum value', 'invalid_enum_value'));
   };
 }
 
@@ -198,13 +218,17 @@ export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
 
 /** @internal */
 export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
+  const expected = `${decoders.length} items`;
   return (json: any) => {
     if (json instanceof Array) {
       if (json.length !== decoders.length) {
         return err([
           {
+            code: 'invalid_length',
             message: `tuple received ${json.length} items but expected ${decoders.length}`,
-            path: []
+            path: [],
+            expected,
+            received: json
           }
         ]);
       }
@@ -265,9 +289,11 @@ export function objectStrictFn<T>(
       const allIssues: DecodingIssue[] = [];
       for (const key in json) {
         if (!allowedKeys.has(key)) {
+          // No `received`: reading the value could run a getter that no decoder asked for.
           allIssues.push({
+            code: 'unknown_key',
             message: `Unknown key ${renderValue(key)} found in strict object`,
-            path: []
+            path: [key]
           });
         }
       }
@@ -363,8 +389,10 @@ export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
     // Issues sharing a path are collapsed into a single "X or Y" message so competing alternatives don't read as conjunctive requirements
     return err<T>([
       {
+        code: 'no_match',
         message: `no alternative matched (tried ${decoders.length})`,
-        path: []
+        path: [],
+        received: json
       },
       ...collapseAlternatives(branches)
     ]);
@@ -377,27 +405,43 @@ export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
 function collapseAlternatives(
   branches: ReadonlyArray<ReadonlyArray<DecodingIssue>>
 ): DecodingIssue[] {
-  const byPath = new Map<
-    string,
-    { path: ReadonlyArray<string | number>; messages: string[] }
-  >();
+  const byPath = new Map<string, DecodingIssue[]>();
   for (const branch of branches) {
     for (const issue of branch) {
       const key = JSON.stringify(issue.path);
-      const entry = byPath.get(key);
-      if (entry) {
-        if (!entry.messages.includes(issue.message)) {
-          entry.messages.push(issue.message);
-        }
-      } else {
-        byPath.set(key, { path: issue.path, messages: [issue.message] });
+      const samePath = byPath.get(key);
+      if (!samePath) {
+        byPath.set(key, [issue]);
+      } else if (!samePath.some(({ message }) => message === issue.message)) {
+        samePath.push(issue);
       }
     }
   }
-  return Array.from(byPath.values()).map(({ path, messages }) => ({
-    message: messages.join(' or '),
-    path
-  }));
+  return Array.from(byPath.values(), joinAlternatives);
+}
+
+/**
+ * Joins issues that share a path. Different codes become `no_match`.
+ * `expected` is present only if every issue has one, and `received` only if every issue has the same one.
+ */
+function joinAlternatives(issues: DecodingIssue[]): DecodingIssue {
+  const [first] = issues;
+  if (issues.length === 1) {
+    return first;
+  }
+  const expected = new Set(issues.map(issue => issue.expected));
+  const hasSameReceived = issues.every(
+    issue => 'received' in issue && Object.is(issue.received, first.received)
+  );
+  return {
+    code: issues.every(issue => issue.code === first.code)
+      ? first.code
+      : 'no_match',
+    message: issues.map(issue => issue.message).join(' or '),
+    path: first.path,
+    ...(!expected.has(undefined) && { expected: [...expected].join(' or ') }),
+    ...(hasSameReceived && { received: first.received })
+  };
 }
 
 /** @internal */
@@ -489,6 +533,9 @@ export function discriminatedUnionFn(
   discriminant: string,
   mapping: Record<string, DecodeFn<any>>
 ): DecodeFn<any> {
+  const expected = Object.keys(mapping)
+    .map(key => JSON.stringify(key))
+    .join(', ');
   return (json: any) => {
     if (!isNonArrayObject(json)) {
       return err(primitiveError(json, 'object'));
@@ -497,13 +544,13 @@ export function discriminatedUnionFn(
     // An object tag would be converted to a string. That can throw, and it makes `['circle']` match `circle`.
     const isObjectTag = Object(tag) === tag;
     if (isObjectTag || !Object.prototype.hasOwnProperty.call(mapping, tag)) {
-      const expected = Object.keys(mapping)
-        .map(key => JSON.stringify(key))
-        .join(', ');
       return err([
         {
+          code: 'invalid_tag',
           message: `"${discriminant}" must be one of ${expected}, but got ${renderValue(tag)}`,
-          path: [discriminant]
+          path: [discriminant],
+          expected,
+          received: tag
         }
       ]);
     }

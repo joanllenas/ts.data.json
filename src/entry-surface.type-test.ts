@@ -9,6 +9,7 @@ export type MainTypeSurface = {
   FromDecoder: J.FromDecoder<J.Decoder<number>>;
   Result: J.Result<number>;
   DecodingIssue: J.DecodingIssue;
+  DecodingIssueCode: J.DecodingIssueCode;
   DecoderObject: J.DecoderObject<{ a: string }>;
   DecoderObjectStrict: J.DecoderObjectStrict<{ a: string }>;
   DecoderOutput: J.DecoderOutput<J.Decoder<boolean>>;
@@ -23,6 +24,7 @@ export type MiniTypeSurface = {
   FromDecoder: M.FromDecoder<M.Decoder<number>>;
   Result: M.Result<number>;
   DecodingIssue: M.DecodingIssue;
+  DecodingIssueCode: M.DecodingIssueCode;
   DecoderObject: M.DecoderObject<{ a: string }>;
   DecoderObjectStrict: M.DecoderObjectStrict<{ a: string }>;
   DecoderOutput: M.DecoderOutput<M.Decoder<boolean>>;

@@ -482,7 +482,7 @@ describe('json-decoder', () => {
       const upperCaseStringDecoder = new Decoder<string>((value: unknown) =>
         typeof value === 'string'
           ? ok(value.toUpperCase())
-          : err([{ message: 'It is not a valid string', path: [] }])
+          : err([JsonDecoder.customIssue('It is not a valid string')])
       );
       const allOfDecoder = JsonDecoder.allOf([upperCaseStringDecoder]);
       expectOk(allOfDecoder.decode('testValue'), 'TESTVALUE');
@@ -826,7 +826,10 @@ describe('json-decoder', () => {
           email: 'doe@johndoe.com'
         };
         expectErrWithIssues(strictUserDecoder.decode(user), [
-          { message: 'Unknown key "email" found in strict object', path: [] }
+          {
+            message: 'Unknown key "email" found in strict object',
+            path: ['email']
+          }
         ]);
       });
       it('should fail when any decoded key fails to decode', () => {
@@ -1520,10 +1523,9 @@ describe('json-decoder', () => {
               return ok<any[]>(json);
             } else {
               return err<any[]>([
-                {
-                  message: `Array length is not ${len}, is ${json.length}`,
-                  path: []
-                }
+                JsonDecoder.customIssue(
+                  `Array length is not ${len}, is ${json.length}`
+                )
               ]);
             }
           });

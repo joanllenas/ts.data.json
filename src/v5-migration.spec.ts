@@ -38,7 +38,7 @@ describe('v5-migration -- rejected values are rendered differently', () => {
 
   it('escapes an unknown key in objectStrict', () => {
     expectErrWithIssues(JsonDecoder.objectStrict({}).decode({ 'a"b': 1 }), [
-      { message: 'Unknown key "a\\"b" found in strict object', path: [] }
+      { message: 'Unknown key "a\\"b" found in strict object', path: ['a"b'] }
     ]);
   });
 });
@@ -52,6 +52,57 @@ describe('v5-migration -- discriminatedUnion rejects an object or array tag', ()
       {
         message: '"kind" must be one of "circle", but got ["circle"]',
         path: ['kind']
+      }
+    ]);
+  });
+});
+
+describe('v5-migration -- issues have a code', () => {
+  it('reports code, expected and received', () => {
+    const result = JsonDecoder.string().decode(5);
+    expect(result.isOk() ? [] : result.issues).toStrictEqual([
+      {
+        code: 'invalid_type',
+        message: '5 is not a valid string',
+        path: [],
+        expected: 'string',
+        received: 5
+      }
+    ]);
+  });
+
+  it('customIssue() creates an issue for err()', () => {
+    const nameDecoder = new JsonDecoder.Decoder<string>(() =>
+      JsonDecoder.err([
+        JsonDecoder.customIssue('Expected a string', ['user', 'name'])
+      ])
+    );
+    expectErrWithIssues(nameDecoder.decode(1), [
+      { code: 'custom', message: 'Expected a string', path: ['user', 'name'] }
+    ]);
+  });
+
+  it('selected fields can be serialized when received cannot', () => {
+    const result = JsonDecoder.string().decode(10n);
+    const issues = result.isOk() ? [] : result.issues;
+    expect(() => JSON.stringify(issues)).toThrow(TypeError);
+    const safeIssues = issues.map(({ code, message, path }) => ({
+      code,
+      message,
+      path
+    }));
+    expect(JSON.parse(JSON.stringify(safeIssues))).toEqual(safeIssues);
+  });
+});
+
+describe('v5-migration -- objectStrict adds the unknown key to the path', () => {
+  it('reports the key as the last segment', () => {
+    const decoder = JsonDecoder.objectStrict({ id: JsonDecoder.number() });
+    expectErrWithIssues(decoder.decode({ id: 1, extra: true }), [
+      {
+        code: 'unknown_key',
+        message: 'Unknown key "extra" found in strict object',
+        path: ['extra']
       }
     ]);
   });

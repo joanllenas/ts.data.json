@@ -1,4 +1,4 @@
-import type { DecodingIssue } from './result';
+import type { DecodingIssue, DecodingIssueCode } from './result';
 
 const MAX_RENDERED_LENGTH = 100;
 
@@ -29,8 +29,18 @@ export const renderValue = (value: unknown): string => {
 };
 
 /** @internal */
-export const primitiveError = (value: any, tag: string): DecodingIssue[] => [
-  { message: `${renderValue(value)} is not a valid ${tag}`, path: [] }
+export const primitiveError = (
+  received: unknown,
+  expected: string,
+  code: DecodingIssueCode = 'invalid_type'
+): DecodingIssue[] => [
+  {
+    code,
+    message: `${renderValue(received)} is not a valid ${expected}`,
+    path: [],
+    expected,
+    received
+  }
 ];
 
 /** @internal */

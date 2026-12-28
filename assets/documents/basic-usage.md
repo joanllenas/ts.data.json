@@ -12,6 +12,8 @@ group: Documents
 
 Let's start with the basics. Here's how to decode simple JSON values:
 
+To stay short, the examples in the guides show only the `message` and `path` of an issue. [Handling Results](#handling-results) lists all the fields.
+
 ```typescript
 import * as JsonDecoder from 'ts.data.json';
 
@@ -233,6 +235,26 @@ if (!result.isOk()) {
   });
 }
 ```
+
+An issue has these fields:
+
+| Field      | Content                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------- |
+| `code`     | The kind of failure, such as `invalid_type` or `unknown_key`. It is stable across releases. |
+| `message`  | Text for people. It can change in any release.                                              |
+| `path`     | The keys and indexes from the root to the failing field.                                    |
+| `expected` | A description of the accepted value, when the decoder has one.                              |
+| `received` | The rejected value itself, when the decoder reports it.                                     |
+
+Compare `code` in your program, not `message`:
+
+```typescript
+if (!result.isOk()) {
+  const unknownKeys = result.issues.filter(issue => issue.code === 'unknown_key');
+}
+```
+
+`received` can hold any part of the input. Remove it before you log issues or send them to a client, if the input can contain private or very large data.
 
 A rejected value longer than 100 characters is cut in the message and ends with `...`.
 

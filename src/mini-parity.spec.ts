@@ -278,6 +278,7 @@ describe('entry point parity', () => {
       'toStandardSchema',
       'ok',
       'err',
+      'customIssue',
       'Ok',
       'Err',
       'formatIssuePath',

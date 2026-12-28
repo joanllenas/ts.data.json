@@ -14,6 +14,8 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [1. decode() no longer throws on unusual input](#1-decode-no-longer-throws-on-unusual-input)
   - [2. Rejected values are rendered differently](#2-rejected-values-are-rendered-differently)
   - [3. discriminatedUnion rejects an object or array tag](#3-discriminatedunion-rejects-an-object-or-array-tag)
+  - [4. Issues have a code](#4-issues-have-a-code)
+  - [5. objectStrict adds the unknown key to the path](#5-objectstrict-adds-the-unknown-key-to-the-path)
 
 ## Breaking Changes
 
@@ -66,4 +68,65 @@ const shapeDecoder = JsonDecoder.discriminatedUnion('kind', {
 shapeDecoder.decode({ kind: ['circle'], radius: 5 });
 // v4: Ok({ value: { radius: 5 } })
 // v5: Err({ issues: [{ message: '"kind" must be one of "circle", but got ["circle"]', path: ['kind'] }] })
+```
+
+### 4. Issues have a code
+
+Every `DecodingIssue` now has a `code`. Most issues also have `expected` and `received`:
+
+```typescript
+JsonDecoder.string().decode(5);
+// Err({ issues: [{
+//   code: 'invalid_type',
+//   message: '5 is not a valid string',
+//   path: [],
+//   expected: 'string',
+//   received: 5
+// }] })
+```
+
+| Code                 | Reported by                                                                |
+| -------------------- | -------------------------------------------------------------------------- |
+| `invalid_type`       | Every decoder that expects one type, such as `string`, `array` or `object` |
+| `invalid_literal`    | `literal`                                                                  |
+| `invalid_enum_value` | `enumeration`                                                              |
+| `invalid_length`     | `tuple`, when the number of items is wrong                                 |
+| `unknown_key`        | `objectStrict`                                                             |
+| `invalid_tag`        | `discriminatedUnion`                                                       |
+| `no_match`           | `oneOf`                                                                    |
+| `custom`             | `fail` and `customIssue()`                                                 |
+
+When `oneOf` joins several failures at the same path into one issue, the issue keeps their code if they all have the same one. If not, the code is `no_match`.
+
+**If you compare messages,** compare `code` instead. The text of `message` can now change in any release.
+
+**If you create issues yourself,** `code` is required. Use the new `customIssue()` helper:
+
+```typescript
+// v4
+JsonDecoder.err([{ message: 'Expected a string', path: [] }]);
+
+// v5
+JsonDecoder.err([JsonDecoder.customIssue('Expected a string')]);
+JsonDecoder.err([JsonDecoder.customIssue('Expected a string', ['user', 'name'])]);
+```
+
+**If you log issues or send them to a client,** select the fields that you need. `received` holds the rejected value itself, so an issue can contain private data. `JSON.stringify` also throws if that value is circular or contains a BigInt.
+
+```typescript
+if (!result.isOk()) {
+  const safeIssues = result.issues.map(({ code, message, path }) => ({ code, message, path }));
+}
+```
+
+**If your tests compare complete issues,** they fail because of the new fields. Compare only the fields that you need, for example with `toMatchObject`.
+
+### 5. objectStrict adds the unknown key to the path
+
+In v4, the path of an unknown key was the path of its object, and the key was only in the message. In v5 the key is the last segment of the path.
+
+```typescript
+JsonDecoder.objectStrict({ id: JsonDecoder.number() }).decode({ id: 1, extra: true });
+// v4: path: []
+// v5: path: ['extra']
 ```

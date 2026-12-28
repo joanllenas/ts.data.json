@@ -67,7 +67,10 @@ describe('error handling', () => {
         a: jd.string()
       });
       expectErrWithIssues(decoder.decode({ a: 'x', extra: 1 }), [
-        { message: 'Unknown key "extra" found in strict object', path: [] }
+        {
+          message: 'Unknown key "extra" found in strict object',
+          path: ['extra']
+        }
       ]);
     });
   });

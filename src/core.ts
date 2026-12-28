@@ -47,12 +47,12 @@ export type FromDecoder<D> = OutputOf<D>;
  *     if (typeof json === 'string') {
  *       return JsonDecoder.ok(json);
  *     } else {
- *       return JsonDecoder.err([{ message: 'Expected a string', path: [] }]);
+ *       return JsonDecoder.err([JsonDecoder.customIssue('Expected a string')]);
  *     }
  *   }
  * );
  * myStringDecoder().decode('hello'); // Ok<string>({value: 'hello'})
- * myStringDecoder().decode(123); // Err({ issues: [{ message: 'Expected a string', path: [] }] })
+ * myStringDecoder().decode(123); // Err({ issues: [{ code: 'custom', message: 'Expected a string', path: [] }] })
  * ```
  *
  * @template T - The type that this decoder will produce when successful
