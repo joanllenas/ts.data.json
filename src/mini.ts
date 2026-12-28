@@ -16,8 +16,12 @@
  * @category Mini entry point
  */
 
-import { ok, err, type Result, type DecodingIssue } from './utils/result';
-import { formatIssues, type DecodeFn } from './internal/runtime';
+import { ok, err, type Result } from './utils/result';
+import {
+  formatIssues,
+  standardSchemaProps,
+  type DecodeFn
+} from './internal/runtime';
 import type {
   OutputOf,
   OutputsOf,
@@ -491,25 +495,5 @@ export function flatMap<T, O>(
 export function toStandardSchema<T>(
   decoder: Decoder<T>
 ): StandardSchemaV1<unknown, T> {
-  return {
-    '~standard': {
-      version: 1,
-      vendor: 'ts.data.json',
-      validate: (value: unknown): StandardSchemaV1.Result<T> => {
-        const result = decoder(value);
-        if (result.isOk()) {
-          return { value: result.value };
-        }
-        return {
-          issues: result.issues.map((issue: DecodingIssue) => ({
-            message: issue.message,
-            path:
-              issue.path.length > 0
-                ? issue.path.map(segment => ({ key: segment }))
-                : undefined
-          }))
-        };
-      }
-    }
-  };
+  return { '~standard': standardSchemaProps(decoder) };
 }

@@ -6,7 +6,11 @@
 
 import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
-import { formatIssues, type DecodeFn } from './internal/runtime';
+import {
+  formatIssues,
+  standardSchemaProps,
+  type DecodeFn
+} from './internal/runtime';
 import type { OutputOf } from './internal/types';
 export { formatIssuePath } from './internal/runtime';
 
@@ -126,27 +130,9 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * @see [Standard Schema](https://standardschema.dev)
    * @category Entry Point
    */
-  '~standard': StandardSchemaV1.Props<unknown, T> = {
-    version: 1 as const,
-    vendor: 'ts.data.json',
-    validate: (value: unknown): StandardSchemaV1.Result<T> => {
-      const result = this.decode(value);
-      if (result.isOk()) {
-        return { value: result.value };
-      } else {
-        const failure = result as Result.Err<T>;
-        return {
-          issues: failure.issues.map(issue => ({
-            message: issue.message,
-            path:
-              issue.path.length > 0
-                ? issue.path.map(segment => ({ key: segment }))
-                : undefined
-          }))
-        };
-      }
-    }
-  };
+  '~standard': StandardSchemaV1.Props<unknown, T> = standardSchemaProps(
+    (json: unknown) => this.decode(json)
+  );
 
   /**
    * Decodes a JSON object of type <T> and returns a Promise<T>

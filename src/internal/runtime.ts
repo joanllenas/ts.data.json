@@ -8,6 +8,7 @@
  */
 
 import type { DecodingIssue, Result } from '../utils/result';
+import type { StandardSchemaV1 } from '../utils/standard-schema-v1';
 
 /**
  * The raw decoding function every schema is built from: it takes an unknown JSON value and returns a {@link Result}.
@@ -56,4 +57,33 @@ export function formatIssues(issues: ReadonlyArray<DecodingIssue>): string {
         : `${formatIssuePath(issue.path)}: ${issue.message}`
     )
     .join('; ');
+}
+
+/**
+ * Builds the `~standard` property for both entry points: the class exposes it on each decoder, and `./mini` adds it in `toStandardSchema`.
+ *
+ * @internal
+ */
+export function standardSchemaProps<T>(
+  decode: DecodeFn<T>
+): StandardSchemaV1.Props<unknown, T> {
+  return {
+    version: 1,
+    vendor: 'ts.data.json',
+    validate: (value: unknown): StandardSchemaV1.Result<T> => {
+      const result = decode(value);
+      if (result.isOk()) {
+        return { value: result.value };
+      }
+      return {
+        issues: result.issues.map(issue => ({
+          message: issue.message,
+          path:
+            issue.path.length > 0
+              ? issue.path.map(segment => ({ key: segment }))
+              : undefined
+        }))
+      };
+    }
+  };
 }
