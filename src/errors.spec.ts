@@ -143,6 +143,12 @@ describe('error handling', () => {
   });
 
   describe('oneOf', () => {
+    it('reports that none of zero alternatives matched for an empty list', () => {
+      expectErrWithIssues(jd.oneOf<never>([]).decode(true), [
+        { message: 'no alternative matched (tried 0)', path: [] }
+      ]);
+    });
+
     it('fails with a none-matched summary plus the rejected alternatives collapsed', () => {
       const decoder = jd.oneOf<string | number>([jd.string(), jd.number()]);
       expectErrWithIssues(decoder.decode(true), [
