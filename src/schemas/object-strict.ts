@@ -38,8 +38,7 @@ import {
  */
 export type DecoderObjectStrict<T> = {
   [P in keyof Required<T>]:
-    | Decoder<T[P]>
-    | { fromKey: string; decoder: Decoder<T[P]> };
+    Decoder<T[P]> | { fromKey: string; decoder: Decoder<T[P]> };
 };
 
 /**
