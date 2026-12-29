@@ -8,7 +8,7 @@ import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type { OutputOf } from './internal/types';
-export { formatIssuePath } from './internal/runtime';
+export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 
 /**
  * Extracts the type parameter T from a JsonDecoder.Decoder<T>.
@@ -78,17 +78,17 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * Parses a JSON object of type <T> and returns the decoded value or throws an error
    * @param json The JSON object to decode
    * @returns The decoded value of type T
-   * @throws {Error} Throws an Error whose message describes the failure and whose `cause` contains the structured `DecodingIssue[]`
+   * @throws A {@link Result.DecodingError} when the JSON object is not valid. Its `issues` property holds the structured `DecodingIssue[]`
    * @category Entry Point
    *
    * @example
    * ```ts
    * JsonDecoder.string().parse('hello'); // 'hello'
-   * JsonDecoder.string().parse(123); // throws Error('123 is not a valid string')
+   * JsonDecoder.string().parse(123); // throws DecodingError('123 is not a valid string')
    *
    * // The thrown message prefixes each failure with its location, array indices use bracket notation:
    * const decoder = JsonDecoder.object({ items: JsonDecoder.array(JsonDecoder.number()) });
-   * decoder.parse({ items: ['x'] }); // throws Error('items[0]: "x" is not a valid number')
+   * decoder.parse({ items: ['x'] }); // throws DecodingError('items[0]: "x" is not a valid number')
    * ```
    */
   parse(json: any): T {
@@ -127,7 +127,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
   /**
    * Decodes a JSON object of type <T> and returns a Promise<T>
    * @param json The JSON object to decode
-   * @returns A Promise that resolves with the decoded value or rejects with an error message
+   * @returns A Promise that resolves with the decoded value or rejects with a {@link Result.DecodingError}
    * @category Entry Point
    *
    * @example

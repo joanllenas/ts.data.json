@@ -70,13 +70,14 @@ export {
 
 /** @category Error Handling */
 export {
+  DecodingError,
   customIssue,
   type DecodingIssue,
   type DecodingIssueCode
 } from './utils/result';
 
 /** @category Error Handling */
-export { formatIssuePath } from './internal/runtime';
+export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 
 /** @category Internal Types */
 export type { EmptyObject } from './internal/schemas';
@@ -420,14 +421,14 @@ export function decode<T>(decoder: Decoder<T>, json: unknown): Result<T> {
  * Runs a decoder and returns the decoded value, throwing on failure.
  *
  * @category Entry Point
- * @throws {Error} An Error whose message describes the failure and whose `cause` holds the structured `DecodingIssue[]`.
+ * @throws A {@link DecodingError} when the JSON value is not valid. Its `issues` property holds the structured `DecodingIssue[]`.
  */
 export function parse<T>(decoder: Decoder<T>, json: unknown): T {
   return unwrap(decoder(json));
 }
 
 /**
- * Runs a decoder and resolves with the decoded value, rejecting on failure.
+ * Runs a decoder and resolves with the decoded value, rejecting with a {@link DecodingError} on failure.
  *
  * @category Entry Point
  */

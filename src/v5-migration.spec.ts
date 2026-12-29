@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as JsonDecoder from './index';
-import { expectErrWithIssues } from '../test/assert-result';
+import { expectErrWithIssues, expectIssues } from '../test/assert-result';
 
 // Mirrors assets/documents/v5-migration.md. Each `describe` is one section of the guide.
 
@@ -160,5 +160,51 @@ describe('v5-migration -- a Result is a plain object, not a class', () => {
     expect(() => expectOk(failed, undefined)).toThrow();
     expect(() => expectErr(ok(undefined), [])).toThrow();
     expect(() => expectErr(failed, [])).toThrow();
+  });
+});
+
+describe('v5-migration -- parse() and decodePromise() produce a DecodingError', () => {
+  const userDecoder = JsonDecoder.object({ email: JsonDecoder.string() });
+  const json = { email: 1 };
+
+  const errorOf = (run: () => unknown): unknown => {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+
+  it('parse() throws it, and decodePromise() rejects with it', async () => {
+    expect(() => userDecoder.parse(json)).toThrow(JsonDecoder.DecodingError);
+    await expect(userDecoder.decodePromise(json)).rejects.toBeInstanceOf(
+      JsonDecoder.DecodingError
+    );
+  });
+
+  it('code that reads the v4 error still works', () => {
+    const error = errorOf(() => userDecoder.parse(json)) as Error;
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('email: 1 is not a valid string');
+    expectIssues(error.cause, [
+      { message: '1 is not a valid string', path: ['email'] }
+    ]);
+  });
+
+  it('the name, the text and the stack start with DecodingError', () => {
+    const error = errorOf(() => userDecoder.parse(json)) as Error;
+    const text = 'DecodingError: email: 1 is not a valid string';
+    expect(error.name).toBe('DecodingError');
+    expect(String(error)).toBe(text);
+    expect(error.stack?.split('\n')[0]).toBe(text);
+  });
+
+  it('formatIssues() returns the message of the error', () => {
+    const result = userDecoder.decode(json);
+    const error = errorOf(() => userDecoder.parse(json)) as Error;
+    expect(result.ok ? '' : JsonDecoder.formatIssues(result.issues)).toBe(
+      error.message
+    );
   });
 });

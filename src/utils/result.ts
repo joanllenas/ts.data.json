@@ -227,20 +227,59 @@ export function fold<T, O>(
 }
 
 /**
+ * The error that `parse()`, `decodePromise()` and {@link unwrap} produce for a failed result.
+ *
+ * `instanceof` fails when the error comes from another copy of the package. Compare `error.name` with `'DecodingError'` in that case.
+ *
+ * @example
+ * ```typescript
+ * try {
+ *   userDecoder.parse(json);
+ * } catch (error) {
+ *   if (error instanceof JsonDecoder.DecodingError) {
+ *     console.log(error.message); // 'id: "x" is not a valid number'
+ *     console.log(error.issues[0].path); // ['id']
+ *   }
+ * }
+ * ```
+ */
+export class DecodingError extends Error {
+  /**
+   * @param issues - The issues of the failed result. The error keeps them on `cause` too, as in v4.
+   */
+  constructor(issues: ReadonlyArray<DecodingIssue>) {
+    super(formatIssues(issues), { cause: issues });
+  }
+
+  // Both properties are getters, so that `JSON.stringify(error)` does not include them.
+  // `received` can hold private data, or a value that makes `JSON.stringify` throw.
+
+  /** Always `'DecodingError'`, also in minified code. */
+  get name(): 'DecodingError' {
+    return 'DecodingError';
+  }
+
+  /** The issues of the failed result. */
+  get issues(): ReadonlyArray<DecodingIssue> {
+    return this.cause as ReadonlyArray<DecodingIssue>;
+  }
+}
+
+/**
  * Returns the value of a successful result, or throws the same error as `parse()` for a failed one.
  *
  * @param result - The result to read.
- * @throws {Error} An Error whose message describes the failure and whose `cause` holds the structured `DecodingIssue[]`.
+ * @throws A {@link DecodingError} when the result is an {@link Err}.
  *
  * @example
  * ```typescript
  * unwrap(JsonDecoder.string().decode('hello')); // 'hello'
- * unwrap(JsonDecoder.string().decode(123)); // throws Error('123 is not a valid string')
+ * unwrap(JsonDecoder.string().decode(123)); // throws DecodingError('123 is not a valid string')
  * ```
  */
 export function unwrap<T>(result: Result<T>): T {
   if (result.ok) {
     return result.value;
   }
-  throw new Error(formatIssues(result.issues), { cause: result.issues });
+  throw new DecodingError(result.issues);
 }

@@ -284,7 +284,10 @@ describe('entry point parity', () => {
       'getOrElse',
       'fold',
       'unwrap',
+      'DecodingError',
+      'formatIssue',
       'formatIssuePath',
+      'formatIssues',
       // Takes a thunk rather than a value, so it has its own case in mini.spec.ts.
       'lazy'
     ]);
@@ -328,6 +331,12 @@ describe('parity of the throwing and promise entry points', () => {
     }
     expect(miniError?.message).toBe(mainError?.message);
     expect(miniError?.cause).toEqual(mainError?.cause);
+  });
+
+  it('both entries throw the same error class', () => {
+    expect(M.DecodingError).toBe(J.DecodingError);
+    expect(() => decoders.main.parse(bad)).toThrow(J.DecodingError);
+    expect(() => M.parse(decoders.mini, bad)).toThrow(J.DecodingError);
   });
 
   it('decodePromise rejects with the same message', async () => {

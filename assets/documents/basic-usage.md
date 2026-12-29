@@ -248,13 +248,20 @@ When a decode fails, the `Err` result holds an `issues` array. Each entry contai
 const result = userDecoder.decode({ id: 'bad', name: 42, email: 'john@example.com' });
 if (!result.ok) {
   result.issues.forEach(issue => {
-    const location = issue.path.length > 0 ? JsonDecoder.formatIssuePath(issue.path) : 'root';
-    console.log(`${location}: ${issue.message}`);
+    console.log(JsonDecoder.formatIssue(issue));
     // id: "bad" is not a valid number
     // name: 42 is not a valid string
   });
 }
 ```
+
+These functions convert issues to text:
+
+| Function                | Returns                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `formatIssue(issue)`    | The location and the message. For an issue at the root, only the message.     |
+| `formatIssues(issues)`  | All issues in one text. It is the message of the error that `parse()` throws. |
+| `formatIssuePath(path)` | Only the location, such as `users[0].email`.                                  |
 
 An issue has these fields:
 
@@ -277,6 +284,21 @@ if (!result.ok) {
 `received` can hold any part of the input. Remove it before you log issues or send them to a client, if the input can contain private or very large data.
 
 A rejected value longer than 100 characters is cut in the message and ends with `...`.
+
+`parse()`, `decodePromise()` and `unwrap()` do not return a result. On failure they produce a `DecodingError`, which has the same `issues`:
+
+```typescript
+try {
+  userDecoder.parse({ id: 'bad', name: 'John', email: 'john@example.com' });
+} catch (error) {
+  if (error instanceof JsonDecoder.DecodingError) {
+    console.log(error.message); // id: "bad" is not a valid number
+    console.log(error.issues[0].code); // invalid_type
+  }
+}
+```
+
+`instanceof` fails if your project loads two copies of the package. Examples are two versions, or one version loaded with both `import` and `require`. In that case, check `error.name === 'DecodingError'`.
 
 `decode()` does not throw on invalid data. Only two kinds of exception reach the caller: one thrown by your own code, such as a `map` callback, and a call stack overflow when `lazy` or `allOf` reads very deeply nested or circular input.
 

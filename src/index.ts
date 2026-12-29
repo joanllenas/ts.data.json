@@ -1,7 +1,13 @@
 // Every export is named, not `export *`, so this file states the public surface.
 // It is checked against `test/expected-exports.ts`.
 
-export { Decoder, formatIssuePath, type FromDecoder } from './core';
+export {
+  Decoder,
+  formatIssue,
+  formatIssuePath,
+  formatIssues,
+  type FromDecoder
+} from './core';
 
 // Primitives
 export { string } from './schemas/string';
@@ -44,6 +50,7 @@ export { fallback } from './schemas/fallback';
 
 // Results
 export {
+  DecodingError,
   customIssue,
   err,
   fold,

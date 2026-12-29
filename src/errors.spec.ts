@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as jd from './index';
-import { formatIssuePath } from './index';
+import { formatIssue, formatIssuePath, formatIssues } from './index';
 import {
   expectErrWithIssues,
   expectIssues,
@@ -243,6 +243,27 @@ describe('issue path formatting', () => {
     expect(formatIssuePath(['user', 'roles', 1])).toBe('user.roles[1]');
     // A leading array index has no object key in front of it.
     expect(formatIssuePath([0, 'email'])).toBe('[0].email');
+  });
+
+  it('formatIssue puts the location in front, except for a root issue', () => {
+    expect(formatIssue(jd.customIssue('Wrong', ['items', 0]))).toBe(
+      'items[0]: Wrong'
+    );
+    expect(formatIssue(jd.customIssue('Wrong'))).toBe('Wrong');
+  });
+
+  it('formatIssues returns the message that parse() throws', () => {
+    const decoder = jd.object({ id: jd.number(), name: jd.string() });
+    const json = { id: 'x', name: 1 };
+    const result = decoder.decode(json);
+    const text = result.ok ? '' : formatIssues(result.issues);
+    expect(text).toBe(
+      'id: "x" is not a valid number; name: 1 is not a valid string'
+    );
+    expect(() => decoder.parse(json)).toThrow(
+      expect.objectContaining({ message: text })
+    );
+    expect(formatIssues([])).toBe('');
   });
 
   it('parse() formats array-index paths with bracket notation (items[0])', () => {

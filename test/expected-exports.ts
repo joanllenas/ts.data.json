@@ -4,6 +4,7 @@
 /** Runtime exports of `ts.data.json`. */
 export const MAIN_EXPORTS = [
   'Decoder',
+  'DecodingError',
   'allOf',
   'array',
   'boolean',
@@ -16,7 +17,9 @@ export const MAIN_EXPORTS = [
   'fail',
   'fallback',
   'fold',
+  'formatIssue',
   'formatIssuePath',
+  'formatIssues',
   'getOrElse',
   'lazy',
   'literal',
@@ -42,6 +45,7 @@ export const MAIN_EXPORTS = [
 
 /** Runtime exports of `ts.data.json/mini`. */
 export const MINI_EXPORTS = [
+  'DecodingError',
   'allOf',
   'array',
   'boolean',
@@ -57,7 +61,9 @@ export const MINI_EXPORTS = [
   'fallback',
   'flatMap',
   'fold',
+  'formatIssue',
   'formatIssuePath',
+  'formatIssues',
   'getOrElse',
   'lazy',
   'literal',

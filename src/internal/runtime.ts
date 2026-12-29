@@ -43,20 +43,41 @@ export function formatIssuePath(path: ReadonlyArray<string | number>): string {
 }
 
 /**
- * Joins a list of issues into a single human-readable message,
- * prefixing each non-root issue with its location.
- * Used by the throwing/promise entry points
+ * Renders one issue as text: its message, with the location in front when the issue is not at the root.
  *
- * @internal
+ * @param issue - The issue to render.
+ * @returns The text for people. It can change in any release.
+ * @category Error Handling
+ *
+ * @example
+ * ```ts
+ * formatIssue({ code: 'custom', message: 'Wrong', path: ['user', 'name'] }); // 'user.name: Wrong'
+ * formatIssue({ code: 'custom', message: 'Wrong', path: [] }); // 'Wrong'
+ * ```
+ */
+export function formatIssue(issue: DecodingIssue): string {
+  return issue.path.length === 0
+    ? issue.message
+    : `${formatIssuePath(issue.path)}: ${issue.message}`;
+}
+
+/**
+ * Renders a list of issues as one text. It is the message of the error that `parse()` throws.
+ *
+ * @param issues - The issues to render.
+ * @returns The text of each issue, separated by `; `.
+ * @category Error Handling
+ *
+ * @example
+ * ```ts
+ * const result = userDecoder.decode({ id: 'x', name: 1 });
+ * if (!result.ok) {
+ *   formatIssues(result.issues); // 'id: "x" is not a valid number; name: 1 is not a valid string'
+ * }
+ * ```
  */
 export function formatIssues(issues: ReadonlyArray<DecodingIssue>): string {
-  return issues
-    .map(issue =>
-      issue.path.length === 0
-        ? issue.message
-        : `${formatIssuePath(issue.path)}: ${issue.message}`
-    )
-    .join('; ');
+  return issues.map(formatIssue).join('; ');
 }
 
 /**

@@ -81,6 +81,25 @@ describe('published package contract', () => {
     expect(esmMini.decode(esmMini.string(), 'x').ok).toBe(true);
   });
 
+  it('parse() throws the exported DecodingError in each built artifact', async () => {
+    // The build is minified, so the class name is not reliable but `name` must be.
+    const artifacts = [
+      {
+        main: await import(resolve(root, pkg.exports['.'].import.default)),
+        mini: await import(resolve(root, pkg.exports['./mini'].import.default))
+      },
+      {
+        main: require_(resolve(root, pkg.exports['.'].require.default)),
+        mini: require_(resolve(root, pkg.exports['./mini'].require.default))
+      }
+    ];
+    for (const { main, mini } of artifacts) {
+      expect(mini.DecodingError).toBe(main.DecodingError);
+      expect(() => main.string().parse(1)).toThrow(main.DecodingError);
+      expect(new main.DecodingError([]).name).toBe('DecodingError');
+    }
+  });
+
   it('keeps the deprecation tags on the aliases removed in 5.0.0', () => {
     // Without the tag, editors show no warning before 5.0.0 removes the aliases.
     // Main entry only. Delete this test together with the aliases.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DecodingError,
   customIssue,
   err,
   fold,
@@ -90,16 +91,43 @@ describe('Result', () => {
       expect(unwrap(ok('hola'))).toBe('hola');
     });
 
-    it('throws an Error with the formatted message and the issues as the cause', () => {
+    it('throws a DecodingError with the issues of the result', () => {
       let thrown: unknown;
       try {
         unwrap(failed);
       } catch (error) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(Error);
-      expect((thrown as Error).message).toBe('user.name: Wrong!');
-      expect((thrown as Error).cause).toBe(issues);
+      expect(thrown).toBeInstanceOf(DecodingError);
+      expect((thrown as DecodingError).issues).toBe(issues);
+    });
+  });
+
+  describe('DecodingError', () => {
+    const error = new DecodingError([
+      customIssue('Wrong!', ['user', 'name']),
+      customIssue('Also wrong!')
+    ]);
+
+    it('is an Error with its own name', () => {
+      expect(error).toBeInstanceOf(Error);
+      expect(error.name).toBe('DecodingError');
+      expect(String(error)).toBe(
+        'DecodingError: user.name: Wrong!; Also wrong!'
+      );
+    });
+
+    it('has the same list on issues and on cause', () => {
+      const failure = new DecodingError(issues);
+      expect(failure.issues).toBe(issues);
+      expect(failure.cause).toBe(issues);
+    });
+
+    it('does not include the issues in JSON.stringify, because received can hold any value', () => {
+      const withBigInt = new DecodingError([
+        { ...customIssue('Wrong!'), received: 10n }
+      ]);
+      expect(JSON.stringify(withBigInt)).toBe('{}');
     });
   });
 });

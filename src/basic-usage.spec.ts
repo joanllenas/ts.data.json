@@ -325,6 +325,22 @@ describe('basic-usage -- handling results', () => {
         { message: '"bad" is not a valid number', path: ['id'] },
         { message: '42 is not a valid string', path: ['name'] }
       ]);
+      expect(result.issues.map(JsonDecoder.formatIssue)).toEqual([
+        'id: "bad" is not a valid number',
+        'name: 42 is not a valid string'
+      ]);
+    }
+  });
+
+  it('parse throws a DecodingError with the issues', () => {
+    expect.assertions(2);
+    try {
+      userDecoder.parse({ id: 'bad', name: 'John', email: 'john@example.com' });
+    } catch (error) {
+      if (error instanceof JsonDecoder.DecodingError) {
+        expect(error.message).toBe('id: "bad" is not a valid number');
+        expect(error.issues[0].code).toBe('invalid_type');
+      }
     }
   });
 

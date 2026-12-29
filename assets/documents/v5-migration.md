@@ -17,6 +17,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [4. Issues have a code](#4-issues-have-a-code)
   - [5. objectStrict adds the unknown key to the path](#5-objectstrict-adds-the-unknown-key-to-the-path)
   - [6. A Result is a plain object, not a class](#6-a-result-is-a-plain-object-not-a-class)
+  - [7. parse() and decodePromise() produce a DecodingError](#7-parse-and-decodepromise-produce-a-decodingerror)
 
 ## Breaking Changes
 
@@ -198,3 +199,29 @@ A test that compares a result with `{ value: ... }` or `{ issues: ... }` must ad
 **If your project does not use `strictNullChecks`,** TypeScript does not narrow the type in the `else` branch of `if (result.ok)`, or after `!result.ok`. Write `result.ok === false` to read `issues`. The option `strict` includes `strictNullChecks`.
 
 There are also four new functions: `mapErr`, `getOrElse`, `fold` and `unwrap`. See [Handling Results](basic-usage.md#handling-results).
+
+### 7. parse() and decodePromise() produce a DecodingError
+
+In v4, `parse()` and `decodePromise()` produced a plain `Error`. In v5 they produce a `DecodingError`, which is a subclass of `Error`. Read the issues from `issues`, which has a type:
+
+```typescript
+try {
+  userDecoder.parse(json);
+} catch (error) {
+  // v4
+  if (error instanceof Error) {
+    const issues = error.cause as DecodingIssue[];
+  }
+
+  // v5
+  if (error instanceof JsonDecoder.DecodingError) {
+    const issues = error.issues;
+  }
+}
+```
+
+Most code needs no change. `instanceof Error` is still true, the format of `message` is the same, and `cause` still holds the issues.
+
+**If you compare `error.name`,** the value is now `'DecodingError'`, not `'Error'`. The text of `String(error)` and the first line of `error.stack` start with that name too.
+
+There are also two new functions, `formatIssue` and `formatIssues`. `formatIssues(result.issues)` returns the same text as `error.message`, so you do not need `parse()` only to get that text. See [Handling Results](basic-usage.md#handling-results).
