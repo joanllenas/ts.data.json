@@ -354,7 +354,7 @@ J.parse(userDecoder, json); // instead of userDecoder.parse(json)
 J.map(J.string(), s => s.trim()); // instead of .map(s => s.trim())
 ```
 
-Both entry points validate identically and report the same issues. `mini` exists to drop the class wrapper, which saves about 1 kB minified: roughly 450 bytes instead of 1450 for a single decoder. Use it when you are counting bytes, and the main entry point when you prefer the chained method style.
+Both entry points validate identically and report the same issues. `mini` exists to drop the class wrapper, which saves about 1 kB minified: roughly 450 bytes instead of 1550 for a single decoder. Use it when you are counting bytes, and the main entry point when you prefer the chained method style.
 
 Decoders from the two entry points are different types and cannot be mixed, so pick one per project.
 
