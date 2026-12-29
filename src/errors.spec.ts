@@ -277,6 +277,19 @@ describe('issue path formatting', () => {
     expect(formatIssues([])).toBe('');
   });
 
+  it('formatIssues cuts a text that is longer than 10,000 characters', () => {
+    const issuesOfLength = (length: number) => [
+      jd.customIssue('a'.repeat(length - '; b'.length)),
+      jd.customIssue('b')
+    ];
+    expect(formatIssues(issuesOfLength(10_000))).toBe(
+      `${'a'.repeat(9_997)}; b`
+    );
+    expect(formatIssues(issuesOfLength(10_001))).toBe(
+      `${'a'.repeat(9_998)}; ...`
+    );
+  });
+
   it('parse() formats array-index paths with bracket notation (items[0])', () => {
     const decoder = jd.object({
       items: jd.array(jd.number())

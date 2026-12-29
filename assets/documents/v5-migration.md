@@ -154,7 +154,7 @@ These messages have a new text:
 | `enumeration` rejects the value | `"green" is not a valid enum value` | `must be one of "red", "blue", but got "green"`                               |
 | `oneOf` finds no match          | `no alternative matched (tried 2)`  | `no alternative matched (5 is not a valid string or 5 is not a valid object)` |
 
-The list of failures in a `oneOf` message is cut at 1000 characters.
+The list of failures in a `oneOf` message is cut at 1000 characters. The message of the error that `parse()` and `decodePromise()` produce is cut at 10,000 characters.
 
 ### 3. discriminatedUnion rejects an object or array tag
 

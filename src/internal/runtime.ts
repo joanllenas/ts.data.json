@@ -9,6 +9,7 @@
 
 import type { DecodingIssue, Result } from '../utils/result';
 import type { StandardSchemaV1 } from '../utils/standard-schema-v1';
+import { cutText } from '../utils/errors';
 
 /**
  * The raw decoding function every schema is built from: it takes an unknown JSON value and returns a {@link Result}.
@@ -62,10 +63,35 @@ export function formatIssue(issue: DecodingIssue): string {
 }
 
 /**
+ * Renders issues until the text is longer than `maxLength`, and cuts it there.
+ *
+ * Does not render all issues first. Each one can contain the same long key, so the complete text can be too long for a string.
+ *
+ * @internal
+ */
+export function formatIssuesUpTo(
+  issues: ReadonlyArray<DecodingIssue>,
+  maxLength: number
+): string {
+  let text = '';
+  let separator = '';
+  for (const issue of issues) {
+    if (text.length > maxLength) {
+      break;
+    }
+    text += separator + formatIssue(issue);
+    separator = '; ';
+  }
+  return cutText(text, maxLength);
+}
+
+const MAX_MESSAGE_LENGTH = 10_000;
+
+/**
  * Renders a list of issues as one text. It is the message of the error that `parse()` throws.
  *
  * @param issues - The issues to render.
- * @returns The text of each issue, separated by `; `.
+ * @returns The text of each issue, separated by `; `. It is cut at 10,000 characters and then ends with `...`.
  * @category Error Handling
  *
  * @example
@@ -77,7 +103,7 @@ export function formatIssue(issue: DecodingIssue): string {
  * ```
  */
 export function formatIssues(issues: ReadonlyArray<DecodingIssue>): string {
-  return issues.map(formatIssue).join('; ');
+  return formatIssuesUpTo(issues, MAX_MESSAGE_LENGTH);
 }
 
 /**

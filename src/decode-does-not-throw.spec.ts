@@ -268,6 +268,53 @@ describe('the other entry points report the failure', () => {
   });
 });
 
+describe('a long key with many wrong items', () => {
+  // Each issue contains the key, so the text of all issues is much longer than the input.
+  const longKey = 'k'.repeat(65_000);
+  const createInput = (itemCount: number): unknown =>
+    JSON.parse(JSON.stringify({ [longKey]: Array(itemCount).fill(1) }));
+
+  it('parse() throws a DecodingError with all issues and a message that is cut', () => {
+    const input = createInput(32_000);
+    for (const parse of [
+      () => J.record(J.array(J.string())).parse(input),
+      () => M.parse(M.record(M.array(M.string())), input)
+    ]) {
+      let thrown: unknown;
+      try {
+        parse();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(J.DecodingError);
+      const { issues, message } = thrown as J.DecodingError;
+      expect(issues).toHaveLength(32_000);
+      expect(message).toBe(`${'k'.repeat(10_000)}...`);
+    }
+  });
+
+  // With the path as text in a map, this needs more time than the limit of the test runner.
+  it('oneOf groups the failures by path in a short time', () => {
+    const input = createInput(4_000);
+    const main = J.oneOf([
+      J.record(J.array(J.string())),
+      J.record(J.array(J.boolean()))
+    ]);
+    const mini = M.oneOf([
+      M.record(M.array(M.string())),
+      M.record(M.array(M.boolean()))
+    ]);
+    for (const result of [main.decode(input), M.decode(mini, input)]) {
+      const [issue] = result.ok ? [] : result.issues;
+      expect(issue.alternatives).toHaveLength(4_000);
+      expect(issue.alternatives?.[3_999]).toMatchObject({
+        message: '1 is not a valid string or 1 is not a valid boolean',
+        path: [longKey, 3_999]
+      });
+    }
+  });
+});
+
 describe('decode() does not catch', () => {
   it('an exception from a map callback', () => {
     const decoder = J.string().map(() => {

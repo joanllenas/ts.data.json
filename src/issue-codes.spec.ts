@@ -397,6 +397,30 @@ describe('the alternatives of a oneOf issue', () => {
     ]);
   });
 
+  it('are not joined for a key and an index with the same text', () => {
+    const issueAt = (segment: string | number) =>
+      J.fail([J.customIssue('Ouch!', [segment])]);
+    const decoder = J.oneOf([issueAt(1), issueAt('1'), issueAt(1)]);
+    const { alternatives } = noMatchIssueOf(decoder, null);
+    expect(alternatives?.map(({ path }) => path)).toEqual([[1], ['1']]);
+  });
+
+  it('are in the order in which their paths first fail', () => {
+    const issuesAt = (...paths: string[][]) =>
+      J.fail(paths.map(path => J.customIssue('Ouch!', path)));
+    const decoder = J.oneOf([
+      issuesAt(['a', 'b'], ['c']),
+      issuesAt(['a'], ['a', 'b'], ['a', 'd'])
+    ]);
+    const { alternatives } = noMatchIssueOf(decoder, null);
+    expect(alternatives?.map(({ path }) => path)).toEqual([
+      ['a', 'b'],
+      ['c'],
+      ['a'],
+      ['a', 'd']
+    ]);
+  });
+
   it('are complete when the message is cut', () => {
     const decoder = J.oneOf([J.array(J.number()), J.nullValue()]);
     const input = new Array(500).fill('x');

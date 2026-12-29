@@ -19,7 +19,7 @@ import {
   type DecodingIssue,
   type DecodingIssueCode
 } from '../utils/result';
-import { formatIssues, type DecodeFn } from './runtime';
+import { formatIssuesUpTo, type DecodeFn } from './runtime';
 import {
   appendIssues,
   cutText,
@@ -570,7 +570,7 @@ function noMatchIssue(
   const failures =
     alternatives.length === 0
       ? ''
-      : ` (${cutText(formatIssues(alternatives), MAX_LIST_LENGTH)})`;
+      : ` (${formatIssuesUpTo(alternatives, MAX_LIST_LENGTH)})`;
   return {
     code: 'no_match',
     message: `no alternative matched${failures}`,
@@ -592,25 +592,53 @@ function alternativesOf(issue: DecodingIssue): ReadonlyArray<DecodingIssue> {
 
 type NonEmptyIssues = [DecodingIssue, ...DecodingIssue[]];
 
+/** One location in a tree of paths: the issues at this location, and the locations inside it. */
+type PathNode = {
+  issues?: NonEmptyIssues;
+  children?: Map<string | number, PathNode>;
+};
+
+/** Finds the node of `path`, and adds the nodes that do not exist. */
+function nodeAt(
+  root: PathNode,
+  path: ReadonlyArray<string | number>
+): PathNode {
+  let node = root;
+  for (const segment of path) {
+    node.children ??= new Map();
+    let child = node.children.get(segment);
+    if (!child) {
+      child = {};
+      node.children.set(segment, child);
+    }
+    node = child;
+  }
+  return node;
+}
+
 /**
  * Collapses issues from competing branches into one issue per path, joining the distinct messages at that path with " or "
  */
 function collapseAlternatives(
   branches: ReadonlyArray<ReadonlyArray<DecodingIssue>>
 ): DecodingIssue[] {
-  const byPath = new Map<string, NonEmptyIssues>();
+  const groups: NonEmptyIssues[] = [];
+  // Not a map with the path as text: with long keys, a map compares the complete text of each path with many others.
+  const root: PathNode = {};
   for (const branch of branches) {
     for (const issue of branch) {
-      const key = JSON.stringify(issue.path);
-      const samePath = byPath.get(key);
-      if (!samePath) {
-        byPath.set(key, [issue]);
-      } else if (!samePath.some(({ message }) => message === issue.message)) {
-        samePath.push(issue);
+      const node = nodeAt(root, issue.path);
+      if (!node.issues) {
+        node.issues = [issue];
+        groups.push(node.issues);
+      } else if (
+        !node.issues.some(({ message }) => message === issue.message)
+      ) {
+        node.issues.push(issue);
       }
     }
   }
-  return Array.from(byPath.values(), joinAlternatives);
+  return groups.map(joinAlternatives);
 }
 
 /**
