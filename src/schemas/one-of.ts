@@ -7,6 +7,10 @@
 import { Decoder, type FromDecoder } from '../core';
 import { oneOfFn } from '../internal/schemas';
 
+// `T` takes the type that the context expects, such as the type of a variable, so that `constant('dark')` is not widened to `string`.
+// The output does not use it, because the condition is always true.
+// `readonly []` makes TypeScript infer a tuple. In an array, it drops an alternative that is a subtype of another one.
+
 /**
  * Decoder for a union of alternatives. Tries each decoder in order and returns
  * the first success. When all of them fail, it returns a summary issue stating
@@ -68,10 +72,15 @@ import { oneOfFn } from '../internal/schemas';
  * // Err({ issues: [{ message: '"big" is not a valid number', path: ['radius'] }] })
  * ```
  */
-export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
-export function oneOf<D extends readonly Decoder<unknown>[]>(
+export function oneOf<T, D extends readonly [] | readonly Decoder<T>[]>(
   decoders: D
-): Decoder<FromDecoder<D[number]>>;
+): Decoder<D extends readonly Decoder<unknown>[] ? FromDecoder<D[number]> : T>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `oneOf<User>(...)`.
+ *
+ * @category Utils
+ */
+export function oneOf<T>(decoders: ReadonlyArray<Decoder<T>>): Decoder<T>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
   return new Decoder<any>(oneOfFn(decoders.map(Decoder.toDecodeFn)));
 }

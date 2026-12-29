@@ -25,6 +25,9 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [12. A custom decoder receives unknown](#12-a-custom-decoder-receives-unknown)
   - [13. An optional field is an optional property](#13-an-optional-field-is-an-optional-property)
   - [14. DecoderOutput is now FromDecoder](#14-decoderoutput-is-now-fromdecoder)
+  - [15. succeed() is now unknown()](#15-succeed-is-now-unknown)
+  - [16. fallback() takes the decoder first](#16-fallback-takes-the-decoder-first)
+  - [17. oneOf(), fail() and err() have more precise types](#17-oneof-fail-and-err-have-more-precise-types)
 
 TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted. Read section 13 too, because an absent key is now absent from the result.
 
@@ -368,10 +371,7 @@ A decode function whose parameter has another type, such as `(json: string) => .
 
 `decode()`, `parse()` and `decodePromise()` also take `unknown`. They accept the same arguments as before, so calls to them do not change.
 
-Two inferred types change:
-
-- **`fail()` without a type argument** inside `tuple`, `allOf` or `discriminatedUnion` now gives an output of the type `unknown` instead of `any`. In `discriminatedUnion` and `oneOf`, write `fail<never>('...')` to remove that alternative from the output type.
-- **`FromDecoder`** returns `never` for an object that is not a decoder. In v4 it also accepted an object that only had a similar `decode` method.
+`FromDecoder` now returns `never` for an object that is not a decoder. In v4 it also accepted an object that only had a similar `decode` method.
 
 ### 13. An optional field is an optional property
 
@@ -396,7 +396,7 @@ userDecoder.decode({ name: 'Marty' });
 - `{ ...defaults, ...user }` keeps the value of `defaults.age`. In v4, `undefined` replaced it.
 - A strict comparison in a test, such as `toStrictEqual`, fails if it expects `age: undefined`.
 
-The rule is the same for every decoder that returns `undefined` for an absent key, such as `undefinedValue()` or `succeed()`. If the input contains the key with the value `undefined`, the result contains it too. This is not possible in JSON text.
+The rule is the same for every decoder that returns `undefined` for an absent key, such as `undefinedValue()` or `unknown()`. If the input contains the key with the value `undefined`, the result contains it too. This is not possible in JSON text.
 
 If you need the key in every result, add it with `map`:
 
@@ -443,3 +443,81 @@ type User = JsonDecoder.DecoderOutput<typeof userDecoder>;
 // v5
 type User = JsonDecoder.FromDecoder<typeof userDecoder>;
 ```
+
+### 15. succeed() is now unknown()
+
+`unknown()` accepts any input, as `succeed()` did. Only the name and the output type change. The output type is `unknown` instead of `any`, so TypeScript now requires you to check the value before you use it.
+
+```typescript
+// v4
+const eventDecoder = JsonDecoder.object({ name: JsonDecoder.string(), payload: JsonDecoder.succeed() });
+// Decoder<{ name: string; payload: any }>
+
+// v5
+const eventDecoder = JsonDecoder.object({ name: JsonDecoder.string(), payload: JsonDecoder.unknown() });
+// Decoder<{ name: string; payload: unknown }>
+```
+
+With an explicit type argument, such as `object<AppEvent>(...)`, TypeScript reports an error if the property has another type than `unknown` or `any`. In v4 the value was not checked. Write a decoder for that property.
+
+**If you use `succeed()` in `flatMap` to accept a value,** replace it with `constant(value)`, which keeps the type:
+
+```typescript
+// v4
+const ageDecoder = JsonDecoder.number().flatMap(age => (age >= 0 ? JsonDecoder.succeed() : JsonDecoder.fail('Invalid age')));
+// Decoder<any>
+
+// v5
+const ageDecoder = JsonDecoder.number().flatMap(age => (age >= 0 ? JsonDecoder.constant(age) : JsonDecoder.fail('Invalid age')));
+// Decoder<number>
+```
+
+The two are different if a `map` comes before the `flatMap`. `succeed()` returned the original input, without the change that `map` made. `constant(value)` returns the changed value:
+
+```typescript
+const trimmedDecoder = JsonDecoder.string().map(text => text.trim());
+
+trimmedDecoder.flatMap(text => JsonDecoder.unknown()).decode(' Marty '); // Ok({ value: ' Marty ' }), the same as succeed() in v4
+trimmedDecoder.flatMap(text => JsonDecoder.constant(text)).decode(' Marty '); // Ok({ value: 'Marty' })
+```
+
+### 16. fallback() takes the decoder first
+
+```typescript
+// v4
+JsonDecoder.fallback(0, JsonDecoder.number());
+
+// v5
+JsonDecoder.fallback(JsonDecoder.number(), 0);
+```
+
+TypeScript reports the old order, with two exceptions. Search for `fallback(` if one of them applies to your code:
+
+- The default value has the type `any`.
+- The default value is `null` or `undefined`, and the project does not use `strictNullChecks`.
+
+At runtime, the old order throws a `TypeError`.
+
+### 17. oneOf(), fail() and err() have more precise types
+
+Most code needs no change, because the new types fit where the old ones did.
+
+**`oneOf` always infers the union of all its alternatives.** In v4, an alternative that extends another one was missing from the type:
+
+```typescript
+const contactDecoder = JsonDecoder.oneOf([JsonDecoder.object({ name: JsonDecoder.string(), email: JsonDecoder.string() }), JsonDecoder.object({ name: JsonDecoder.string() })]);
+// v4: Decoder<{ name: string }>
+// v5: Decoder<{ name: string; email: string } | { name: string }>
+```
+
+**`fail()` and `err()` have the type `never`** when you do not pass a type argument. They no longer change the type of the other branch or the other alternatives:
+
+```typescript
+const evenDecoder = JsonDecoder.number().flatMap(n => (n % 2 === 0 ? JsonDecoder.constant(n) : JsonDecoder.fail('Expected an even number')));
+// v4: Decoder<unknown>
+// v5: Decoder<number>
+```
+
+`fail<User>('...')` and `err<User>([...])` still compile, but you can remove the type argument.
+
+`fail()` also accepts a list of issues now. See [Compare two fields](advanced-usage.md#compare-two-fields).

@@ -16,7 +16,7 @@
  * @category Mini entry point
  */
 
-import { mapOk, unwrap, type Result } from './utils/result';
+import { mapOk, unwrap, type DecodingIssue, type Result } from './utils/result';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
   AllOfOutput,
@@ -35,7 +35,7 @@ import {
   nullFn,
   undefinedFn,
   constantFn,
-  succeedFn,
+  unknownFn,
   failFn,
   literalFn,
   enumerationFn,
@@ -166,20 +166,27 @@ export const undefinedValue: () => Decoder<undefined> = undefinedFn;
 export const constant: <T>(value: T) => Decoder<T> = constantFn;
 
 /**
- * Decoder that always succeeds, returning its input as `any`.
+ * Decoder that accepts any input and returns it unchanged.
+ *
+ * To accept a value inside {@link flatMap}, use {@link constant} instead, because it keeps the type.
  *
  * @category Utils
  * @function
  */
-export const succeed: () => Decoder<any> = succeedFn;
+export const unknown: () => Decoder<unknown> = unknownFn;
 
 /**
- * Decoder that always fails with the given error message.
+ * Decoder that always fails with the given error message or list of issues.
+ *
+ * Without a type argument it is a `Decoder<never>`, so it adds nothing to the type of a union.
  *
  * @category Utils
  * @function
  */
-export const fail: <T>(error: string) => Decoder<T> = failFn;
+export const fail: {
+  (error: string | ReadonlyArray<DecodingIssue>): Decoder<never>;
+  <T>(error: string | ReadonlyArray<DecodingIssue>): Decoder<T>;
+} = failFn;
 
 /**
  * Decoder that only accepts the exact provided value.
@@ -265,7 +272,7 @@ export const nullable: <T>(decoder: Decoder<T>) => Decoder<T | null> =
  * @category Utils
  * @function
  */
-export const fallback: <T>(defaultValue: T, decoder: Decoder<T>) => Decoder<T> =
+export const fallback: <T>(decoder: Decoder<T>, defaultValue: T) => Decoder<T> =
   fallbackFn;
 
 /**
@@ -377,6 +384,7 @@ export function allOf<T extends readonly Decoder<unknown>[]>(
   >;
 }
 
+// The reasons for this signature are in `src/schemas/one-of.ts`.
 /**
  * Decoder that returns the first alternative to succeed.
  *
@@ -390,10 +398,15 @@ export function allOf<T extends readonly Decoder<unknown>[]>(
  * oneOf([string(), number()]); // Decoder<string | number>
  * ```
  */
-export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
-export function oneOf<D extends readonly Decoder<unknown>[]>(
+export function oneOf<T, D extends readonly [] | readonly Decoder<T>[]>(
   decoders: D
-): Decoder<FromDecoder<D[number]>>;
+): Decoder<D extends readonly Decoder<unknown>[] ? FromDecoder<D[number]> : T>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `oneOf<User>(...)`.
+ *
+ * @category Utils
+ */
+export function oneOf<T>(decoders: ReadonlyArray<Decoder<T>>): Decoder<T>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
   return oneOfFn(decoders);
 }
@@ -481,8 +494,8 @@ export function map<T, O>(
  * @example
  * ```ts
  * const adult = flatMap(number(), age =>
- *   age >= 18 ? succeed() : fail(`Age ${age} is less than 18`)
- * );
+ *   age >= 18 ? constant(age) : fail(`Age ${age} is less than 18`)
+ * ); // Decoder<number>
  * ```
  */
 export function flatMap<T, O>(

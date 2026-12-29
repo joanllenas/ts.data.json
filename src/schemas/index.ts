@@ -24,6 +24,6 @@ export * from './one-of';
 export * from './optional';
 export * from './record';
 export * from './string';
-export * from './succeed';
 export * from './tuple';
 export * from './undefined';
+export * from './unknown';

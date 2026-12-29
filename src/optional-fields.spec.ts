@@ -81,12 +81,12 @@ describe('an absent key', () => {
     for (const decode of onBothEntries(
       J.object({
         a: J.undefinedValue(),
-        b: J.succeed(),
+        b: J.unknown(),
         c: J.optional(J.string()).map(text => text?.trim())
       }),
       M.object({
         a: M.undefinedValue(),
-        b: M.succeed(),
+        b: M.unknown(),
         c: M.map(M.optional(M.string()), text => text?.trim())
       })
     )) {
@@ -96,8 +96,8 @@ describe('an absent key', () => {
 
   it('is added when the decoder returns another value', () => {
     for (const decode of onBothEntries(
-      J.object({ a: J.fallback(0, J.number()), b: J.constant(null) }),
-      M.object({ a: M.fallback(0, M.number()), b: M.constant(null) })
+      J.object({ a: J.fallback(J.number(), 0), b: J.constant(null) }),
+      M.object({ a: M.fallback(M.number(), 0), b: M.constant(null) })
     )) {
       expectOk(decode({}), { a: 0, b: null });
     }

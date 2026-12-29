@@ -250,28 +250,28 @@ describe('json-decoder', () => {
   describe('fallback (on failure provide a default value)', () => {
     it('should decode a value when value is provided', () => {
       expectOk(
-        JsonDecoder.fallback('', JsonDecoder.string()).decode('algo'),
+        JsonDecoder.fallback(JsonDecoder.string(), '').decode('algo'),
         'algo'
       );
     });
     it('should return the fallback value when value is not provided', () => {
       expectOk(
-        JsonDecoder.fallback('fallback value', JsonDecoder.string()).decode(44),
+        JsonDecoder.fallback(JsonDecoder.string(), 'fallback value').decode(44),
         'fallback value'
       );
       expectOk(
-        JsonDecoder.fallback(2.1, JsonDecoder.number()).decode(null),
+        JsonDecoder.fallback(JsonDecoder.number(), 2.1).decode(null),
         2.1
       );
       expectOk(
-        JsonDecoder.fallback(false, JsonDecoder.boolean()).decode(undefined),
+        JsonDecoder.fallback(JsonDecoder.boolean(), false).decode(undefined),
         false
       );
     });
   });
 
-  // succeed
-  describe('succeed', () => {
+  // unknown
+  describe('unknown', () => {
     it('should accept any value', () => {
       type SomeData = {
         name: string;
@@ -279,7 +279,7 @@ describe('json-decoder', () => {
       };
       const someDataDecoder = JsonDecoder.object<SomeData>({
         name: JsonDecoder.string(),
-        meta: JsonDecoder.succeed()
+        meta: JsonDecoder.unknown()
       });
       const data = {
         name: 'John',
@@ -1399,11 +1399,11 @@ describe('json-decoder', () => {
         iban: JsonDecoder.string(),
         valid: JsonDecoder.boolean(),
         account_holder: JsonDecoder.fallback<undefined | User>(
-          undefined,
           JsonDecoder.object<User>({
             firstname: JsonDecoder.string(),
             lastname: JsonDecoder.string()
-          })
+          }),
+          undefined
         )
       }),
       tracking: JsonDecoder.object<Tracking>({
@@ -1513,11 +1513,9 @@ describe('json-decoder', () => {
         })
       });
 
-      const shapeDecoder = JsonDecoder.object<
-        Shape<SquareProps | RectangleProps>
-      >({
+      const shapeDecoder = JsonDecoder.object({
         type: JsonDecoder.string(),
-        properties: JsonDecoder.succeed()
+        properties: JsonDecoder.unknown()
       }).flatMap(value => {
         switch (value.type) {
           case 'square':
@@ -1618,7 +1616,7 @@ describe('json-decoder', () => {
       it('should chain age decoder', () => {
         const adultDecoder = JsonDecoder.number().flatMap(age =>
           age >= 18
-            ? JsonDecoder.succeed()
+            ? JsonDecoder.constant(age)
             : JsonDecoder.fail(`Age ${age} is less than 18`)
         );
         expectOk(adultDecoder.decode(18), 18);

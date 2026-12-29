@@ -85,6 +85,12 @@ export function eventDecoder<T extends Record<string, JsonDecoder.Decoder<unknow
 export function miniEventDecoder<T extends Record<string, Mini.Decoder<unknown>>>(events: T) {
   return Mini.discriminatedUnion('type', events);
 }
+export function eitherDecoder<T extends JsonDecoder.Decoder<unknown>[]>(items: T) {
+  return JsonDecoder.oneOf(items);
+}
+export function miniEitherDecoder<T extends Mini.Decoder<unknown>[]>(items: T) {
+  return Mini.oneOf(items);
+}
 export const standardProps = JsonDecoder.string()['~standard'];
 export const miniStandardSchema = Mini.toStandardSchema(Mini.string());
 `;

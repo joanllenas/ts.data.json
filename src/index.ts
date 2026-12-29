@@ -48,7 +48,7 @@ export { lazy } from './schemas/lazy';
 
 // Utils
 export { constant } from './schemas/constant';
-export { succeed } from './schemas/succeed';
+export { unknown } from './schemas/unknown';
 export { fail } from './schemas/fail';
 export { fallback } from './schemas/fallback';
 

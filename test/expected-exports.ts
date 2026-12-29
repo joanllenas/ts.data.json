@@ -36,10 +36,10 @@ export const MAIN_EXPORTS = [
   'optional',
   'record',
   'string',
-  'succeed',
   'tuple',
   'undefined',
   'undefinedValue',
+  'unknown',
   'unwrap'
 ] as const;
 
@@ -81,10 +81,10 @@ export const MINI_EXPORTS = [
   'parse',
   'record',
   'string',
-  'succeed',
   'toStandardSchema',
   'tuple',
   'undefinedValue',
+  'unknown',
   'unwrap'
 ] as const;
 

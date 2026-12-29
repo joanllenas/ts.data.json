@@ -112,7 +112,7 @@ describe('mini: combinators', () => {
   });
 
   it('fallback substitutes a default on failure', () => {
-    expectOk(Mini.decode(Mini.fallback(0, Mini.number()), 'nope'), 0);
+    expectOk(Mini.decode(Mini.fallback(Mini.number(), 0), 'nope'), 0);
   });
 
   it('lazy supports recursive decoders', () => {
@@ -142,7 +142,7 @@ describe('mini: operations', () => {
 
   it('flatMap chains a dependent decoder', () => {
     const adult = Mini.flatMap(Mini.number(), age =>
-      age >= 18 ? Mini.succeed() : Mini.fail(`Age ${age} is less than 18`)
+      age >= 18 ? Mini.constant(age) : Mini.fail(`Age ${age} is less than 18`)
     );
     expectOk(Mini.decode(adult, 18), 18);
     expectErrWithIssues(Mini.decode(adult, 17), [

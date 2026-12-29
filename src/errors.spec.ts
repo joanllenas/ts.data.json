@@ -215,9 +215,20 @@ describe('error handling', () => {
 // Section 2 - decoders that never fail (document the behavior)
 // ---------------------------------------------------------------------------
 describe('decoders that never fail', () => {
-  it('succeed() returns Ok on any input', () => {
+  it('fail() with a list of issues reports them unchanged', () => {
+    const issues: jd.DecodingIssue[] = [
+      jd.customIssue('first', ['b', 0]),
+      { code: 'invalid_type', message: 'second', path: [], received: 1 }
+    ];
+    expect(jd.fail(issues).decode('anything')).toStrictEqual({
+      ok: false,
+      issues
+    });
+  });
+
+  it('unknown() returns Ok on any input', () => {
     const input = Symbol('nope');
-    expectOk(jd.succeed().decode(input), input);
+    expectOk(jd.unknown().decode(input), input);
   });
 
   it('constant() returns Ok even on mismatching input', () => {
@@ -225,7 +236,7 @@ describe('decoders that never fail', () => {
   });
 
   it('fallback() swallows the failure and returns the default', () => {
-    expectOk(jd.fallback(0, jd.number()).decode('not a number'), 0);
+    expectOk(jd.fallback(jd.number(), 0).decode('not a number'), 0);
   });
 });
 

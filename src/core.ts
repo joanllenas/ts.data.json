@@ -153,7 +153,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```ts
    * const adultDecoder = JsonDecoder.number().flatMap(age =>
    *   age >= 18
-   *     ? JsonDecoder.succeed()
+   *     ? JsonDecoder.constant(age)
    *     : JsonDecoder.fail(`Age ${age} is less than 18`)
    * );
    * adultDecoder.decode(18); // Ok<number>({value: 18})

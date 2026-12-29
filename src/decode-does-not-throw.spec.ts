@@ -297,7 +297,7 @@ describe('decode() does not catch', () => {
   });
 
   it('a call stack overflow when allOf merges circular objects', () => {
-    const decoder = J.allOf([J.succeed(), J.succeed()]);
+    const decoder = J.allOf([J.unknown(), J.unknown()]);
     expect(() => decoder.decode(createCircular())).toThrow(RangeError);
   });
 });

@@ -295,7 +295,7 @@ describe('v5-migration -- enumeration() rejects the names of a numeric enum', ()
 describe('v5-migration -- input that v4 decoded incorrectly', () => {
   it('a copy with spread keeps a "__proto__" key, and Object.assign does not', () => {
     const json = JSON.parse('{ "__proto__": { "isAdmin": true } }');
-    const result = JsonDecoder.record(JsonDecoder.succeed()).decode(json);
+    const result = JsonDecoder.record(JsonDecoder.unknown()).decode(json);
     const value = result.ok ? result.value : {};
     expect(Object.keys({ ...value })).toEqual(['__proto__']);
     expect(Object.keys(Object.assign({}, value))).toEqual([]);
@@ -337,19 +337,6 @@ describe('v5-migration -- a custom decoder receives unknown', () => {
     expectOk(lengthDecoder.decode('Marty'), 5);
     expectErrWithIssues(lengthDecoder.decode(null), [
       { message: 'null is not a valid string', path: [] }
-    ]);
-  });
-
-  it('fail<never>() removes an alternative from the output type', () => {
-    const shapeDecoder = JsonDecoder.discriminatedUnion('kind', {
-      circle: JsonDecoder.object({ radius: JsonDecoder.number() }),
-      square: JsonDecoder.fail<never>('Squares are not supported')
-    });
-    const result = shapeDecoder.decode({ kind: 'circle', radius: 5 });
-    const radius: number = result.ok ? result.value.radius : 0;
-    expect(radius).toBe(5);
-    expectErrWithIssues(shapeDecoder.decode({ kind: 'square' }), [
-      { message: 'Squares are not supported', path: [] }
     ]);
   });
 });
@@ -432,5 +419,90 @@ describe('v5-migration -- DecoderOutput is now FromDecoder', () => {
     const miniId: Mini.FromDecoder<typeof miniIdDecoder> = 1;
     expectOk(idDecoder.decode(1), id);
     expectOk(Mini.decode(miniIdDecoder, 1), miniId);
+  });
+});
+
+describe('v5-migration -- succeed() is now unknown()', () => {
+  it('accepts any input and returns it unchanged', () => {
+    const eventDecoder = JsonDecoder.object({
+      name: JsonDecoder.string(),
+      payload: JsonDecoder.unknown()
+    });
+    const event = { name: 'click', payload: { x: 1 } };
+    expectOk(eventDecoder.decode(event), event);
+  });
+
+  it('constant() replaces it in flatMap() and keeps the type', () => {
+    const ageDecoder: JsonDecoder.Decoder<number> =
+      JsonDecoder.number().flatMap(age =>
+        age >= 0 ? JsonDecoder.constant(age) : JsonDecoder.fail('Invalid age')
+      );
+    expectOk(ageDecoder.decode(17), 17);
+    expectErrWithIssues(ageDecoder.decode(-1), [
+      { message: 'Invalid age', path: [] }
+    ]);
+  });
+
+  it('after map(), unknown() returns the original input and constant() the changed value', () => {
+    const trimmedDecoder = JsonDecoder.string().map(text => text.trim());
+    expectOk(
+      trimmedDecoder.flatMap(() => JsonDecoder.unknown()).decode(' Marty '),
+      ' Marty '
+    );
+    expectOk(
+      trimmedDecoder
+        .flatMap(text => JsonDecoder.constant(text))
+        .decode(' Marty '),
+      'Marty'
+    );
+  });
+});
+
+describe('v5-migration -- fallback() takes the decoder first', () => {
+  it('returns the default value when the decoder fails', () => {
+    const numberOrZero = JsonDecoder.fallback(JsonDecoder.number(), 0);
+    expectOk(numberOrZero.decode(1), 1);
+    expectOk(numberOrZero.decode('x'), 0);
+  });
+
+  it('the v4 order throws a TypeError', () => {
+    for (const defaultValue of [0, null, undefined, {}] as any[]) {
+      expect(() =>
+        JsonDecoder.fallback(defaultValue, JsonDecoder.number()).decode(1)
+      ).toThrow(TypeError);
+      expect(() =>
+        Mini.decode(Mini.fallback(defaultValue, Mini.number()), 1)
+      ).toThrow(TypeError);
+    }
+  });
+});
+
+describe('v5-migration -- oneOf(), fail() and err() have more precise types', () => {
+  it('oneOf() keeps an alternative that extends another one', () => {
+    const contactDecoder = JsonDecoder.oneOf([
+      JsonDecoder.object({
+        name: JsonDecoder.string(),
+        email: JsonDecoder.string()
+      }),
+      JsonDecoder.object({ name: JsonDecoder.string() })
+    ]);
+    const contact = contactDecoder.parse({ name: 'Marty', email: 'a@b.c' });
+    const email: string = 'email' in contact ? contact.email : '';
+    expect(email).toBe('a@b.c');
+  });
+
+  it('fail() does not change the type of the other alternatives', () => {
+    const shapeDecoder = JsonDecoder.discriminatedUnion('kind', {
+      circle: JsonDecoder.object({ radius: JsonDecoder.number() }),
+      square: JsonDecoder.fail('Squares are not supported')
+    });
+    const radius: number = shapeDecoder.parse({
+      kind: 'circle',
+      radius: 5
+    }).radius;
+    expect(radius).toBe(5);
+    expectErrWithIssues(shapeDecoder.decode({ kind: 'square' }), [
+      { message: 'Squares are not supported', path: [] }
+    ]);
   });
 });

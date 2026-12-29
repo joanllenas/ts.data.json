@@ -33,7 +33,7 @@ describe('advanced-usage -- custom decoders', () => {
     const emailDecoder = JsonDecoder.string().flatMap(email => {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       return emailRegex.test(email)
-        ? JsonDecoder.succeed()
+        ? JsonDecoder.constant(email)
         : JsonDecoder.fail(`Invalid email format: ${email}`);
     });
 
@@ -53,7 +53,7 @@ describe('advanced-usage -- custom decoders', () => {
       const date = new Date(str);
       return isNaN(date.getTime())
         ? JsonDecoder.fail(`Invalid date format: ${str}`)
-        : JsonDecoder.succeed();
+        : JsonDecoder.constant(str);
     });
 
     it('decodes a valid date string', () => {
@@ -70,7 +70,7 @@ describe('advanced-usage -- custom decoders', () => {
   describe('range decoder', () => {
     const ageDecoder = JsonDecoder.number().flatMap(age => {
       return age >= 0 && age <= 120
-        ? JsonDecoder.succeed()
+        ? JsonDecoder.constant(age)
         : JsonDecoder.fail(`Age must be between 0 and 120, got: ${age}`);
     });
 
@@ -82,6 +82,41 @@ describe('advanced-usage -- custom decoders', () => {
       expectErrWithIssues(ageDecoder.decode(200), [
         { message: 'Age must be between 0 and 120, got: 200', path: [] }
       ]);
+    });
+  });
+
+  describe('compare two fields', () => {
+    const signUpDecoder = JsonDecoder.object({
+      password: JsonDecoder.string(),
+      repeated: JsonDecoder.string()
+    }).flatMap(form =>
+      form.password === form.repeated
+        ? JsonDecoder.constant(form)
+        : JsonDecoder.fail([
+            JsonDecoder.customIssue('Passwords do not match', ['repeated'])
+          ])
+    );
+
+    it('decodes two equal fields', () => {
+      const form = { password: 'abc', repeated: 'abc' };
+      expectOk(signUpDecoder.decode(form), form);
+    });
+
+    it('reports the path of the failing field', () => {
+      const form = { password: 'abc', repeated: 'abd' };
+      const issue = {
+        code: 'custom',
+        message: 'Passwords do not match'
+      } as const;
+      expectErrWithIssues(signUpDecoder.decode(form), [
+        { ...issue, path: ['repeated'] }
+      ]);
+      expectErrWithIssues(
+        JsonDecoder.object({ account: signUpDecoder }).decode({
+          account: form
+        }),
+        [{ ...issue, path: ['account', 'repeated'] }]
+      );
     });
   });
 });
@@ -362,7 +397,7 @@ describe('advanced-usage -- validation factories', () => {
   const createRangeDecoder = (min: number, max: number, name: string) =>
     JsonDecoder.number().flatMap(n =>
       n >= min && n <= max
-        ? JsonDecoder.succeed()
+        ? JsonDecoder.constant(n)
         : JsonDecoder.fail(`${name} must be between ${min} and ${max}`)
     );
 

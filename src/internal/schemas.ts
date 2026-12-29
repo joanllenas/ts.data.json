@@ -201,13 +201,16 @@ export function constantFn<T>(value: T): DecodeFn<T> {
 }
 
 /** @internal */
-export function succeedFn(): DecodeFn<any> {
+export function unknownFn(): DecodeFn<unknown> {
   return (json: unknown) => ok(json);
 }
 
 /** @internal */
-export function failFn<T>(error: string): DecodeFn<T> {
-  return () => err<T>([customIssue(error)]);
+export function failFn(
+  error: string | ReadonlyArray<DecodingIssue>
+): DecodeFn<never> {
+  const issues = typeof error === 'string' ? [customIssue(error)] : error;
+  return () => err(issues);
 }
 
 /** @internal */
@@ -452,8 +455,8 @@ export function nullableFn<T>(decode: DecodeFn<T>): DecodeFn<T | null> {
 
 /** @internal */
 export function fallbackFn<T>(
-  defaultValue: T,
-  decode: DecodeFn<T>
+  decode: DecodeFn<T>,
+  defaultValue: T
 ): DecodeFn<T> {
   return (json: unknown) => {
     const result = decode(json);

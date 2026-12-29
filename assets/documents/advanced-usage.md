@@ -37,7 +37,7 @@ Leverage built-in decoders and layer other decoders on top by following this pat
 ```typescript
 const emailDecoder = JsonDecoder.string().flatMap(email => {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email) ? JsonDecoder.succeed() : JsonDecoder.fail(`Invalid email format: ${email}`);
+  return emailRegex.test(email) ? JsonDecoder.constant(email) : JsonDecoder.fail(`Invalid email format: ${email}`);
 });
 
 emailDecoder.decode('user@example.com'); // Ok({ value: 'user@example.com' })
@@ -49,7 +49,7 @@ emailDecoder.decode('not-an-email'); // Err({ issues: [{ message: 'Invalid email
 ```typescript
 const dateDecoder = JsonDecoder.string().flatMap(str => {
   const date = new Date(str);
-  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.succeed();
+  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.constant(str);
 });
 
 dateDecoder.decode('2024-01-15'); // Ok({ value: '2024-01-15' })
@@ -60,11 +60,26 @@ dateDecoder.decode('not-a-date'); // Err({ issues: [{ message: 'Invalid date for
 
 ```typescript
 const ageDecoder = JsonDecoder.number().flatMap(age => {
-  return age >= 0 && age <= 120 ? JsonDecoder.succeed() : JsonDecoder.fail(`Age must be between 0 and 120, got: ${age}`);
+  return age >= 0 && age <= 120 ? JsonDecoder.constant(age) : JsonDecoder.fail(`Age must be between 0 and 120, got: ${age}`);
 });
 
 ageDecoder.decode(25); // Ok({ value: 25 })
 ageDecoder.decode(200); // Err({ issues: [{ message: 'Age must be between 0 and 120, got: 200', path: [] }] })
+```
+
+### Compare two fields
+
+`fail` also accepts a list of issues. Use `customIssue` to set the path of the failing field.
+
+```typescript
+const signUpDecoder = JsonDecoder.object({
+  password: JsonDecoder.string(),
+  repeated: JsonDecoder.string()
+}).flatMap(form => {
+  return form.password === form.repeated ? JsonDecoder.constant(form) : JsonDecoder.fail([JsonDecoder.customIssue('Passwords do not match', ['repeated'])]);
+});
+
+signUpDecoder.decode({ password: 'abc', repeated: 'abd' }); // Err({ issues: [{ message: 'Passwords do not match', path: ['repeated'] }] })
 ```
 
 ## Recursive Types
@@ -284,7 +299,7 @@ if (result.ok) {
 2. **Validation Factories**: Create functions that generate common validation patterns:
 
    ```typescript
-   const createRangeDecoder = (min: number, max: number, name: string) => JsonDecoder.number().flatMap(n => (n >= min && n <= max ? JsonDecoder.succeed() : JsonDecoder.fail(`${name} must be between ${min} and ${max}`)));
+   const createRangeDecoder = (min: number, max: number, name: string) => JsonDecoder.number().flatMap(n => (n >= min && n <= max ? JsonDecoder.constant(n) : JsonDecoder.fail(`${name} must be between ${min} and ${max}`)));
 
    const ageDecoder = createRangeDecoder(0, 120, 'Age');
    const percentageDecoder = createRangeDecoder(0, 100, 'Percentage');
@@ -295,6 +310,6 @@ if (result.ok) {
 ```typescript
 const dateDecoder = JsonDecoder.string().flatMap(str => {
   const date = new Date(str);
-  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.succeed();
+  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.constant(str);
 });
 ```

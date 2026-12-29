@@ -197,7 +197,7 @@ usersDecoder.decode([
 Use `fallback` to provide fallback values:
 
 ```typescript
-const numberOrZero = JsonDecoder.fallback(0, JsonDecoder.number());
+const numberOrZero = JsonDecoder.fallback(JsonDecoder.number(), 0);
 
 numberOrZero.decode('not a number'); // Ok({ value: 0 })
 ```

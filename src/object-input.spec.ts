@@ -17,7 +17,7 @@ const onBothEntries = (
 const objectDecoders: Array<[string, Decode[]]> = [
   ['object', onBothEntries(J.object({}), M.object({}))],
   ['objectStrict', onBothEntries(J.objectStrict({}), M.objectStrict({}))],
-  ['record', onBothEntries(J.record(J.succeed()), M.record(M.succeed()))],
+  ['record', onBothEntries(J.record(J.unknown()), M.record(M.unknown()))],
   ['emptyObject', onBothEntries(J.emptyObject(), M.emptyObject())],
   [
     'discriminatedUnion',
@@ -111,7 +111,7 @@ describe('object decoders accept', () => {
 
   it('a module namespace', async () => {
     const namespace = await import('./utils/errors');
-    expect(J.record(J.succeed()).decode(namespace).ok).toBe(true);
+    expect(J.record(J.unknown()).decode(namespace).ok).toBe(true);
   });
 
   it('process.env, also when allOf gives it to more than one decoder', () => {
@@ -157,8 +157,8 @@ describe('object decoders read own keys only', () => {
 
   it('object does not read the members of Object.prototype', () => {
     for (const decode of onBothEntries(
-      J.object({ toString: J.succeed() }),
-      M.object({ toString: M.succeed() })
+      J.object({ toString: J.unknown() }),
+      M.object({ toString: M.unknown() })
     )) {
       const result = decode({});
       expect(
@@ -208,22 +208,30 @@ describe('a "__proto__" key is data', () => {
     [
       'object',
       onBothEntries(
-        J.object<Record<string, Admin>>(field(J.succeed())),
-        M.object<Record<string, Admin>>(field(M.succeed()))
+        J.object<Record<string, Admin>>(
+          field(J.object({ isAdmin: J.boolean() }))
+        ),
+        M.object<Record<string, Admin>>(
+          field(M.object({ isAdmin: M.boolean() }))
+        )
       )
     ],
     [
       'objectStrict',
       onBothEntries(
-        J.objectStrict<Record<string, Admin>>(field(J.succeed())),
-        M.objectStrict<Record<string, Admin>>(field(M.succeed()))
+        J.objectStrict<Record<string, Admin>>(
+          field(J.object({ isAdmin: J.boolean() }))
+        ),
+        M.objectStrict<Record<string, Admin>>(
+          field(M.object({ isAdmin: M.boolean() }))
+        )
       )
     ],
     [
       'allOf',
       onBothEntries(
-        J.allOf([J.object({}), J.record(J.succeed())]),
-        M.allOf([M.object({}), M.record(M.succeed())])
+        J.allOf([J.object({}), J.record(J.unknown())]),
+        M.allOf([M.object({}), M.record(M.unknown())])
       )
     ]
   ];

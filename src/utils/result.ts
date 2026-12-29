@@ -138,15 +138,21 @@ export function ok<T>(value: T): Result<T> {
 /**
  * Creates a failed result.
  *
- * @typeParam T - The type that the value would have on success
+ * Without a type argument it is a `Result<never>`, so it fits a result of any type.
+ *
  * @param issues - One or more structured issues describing what went wrong and where.
  *
  * @example
  * ```typescript
- * const result = JsonDecoder.err<number>([JsonDecoder.customIssue('Invalid number', ['age'])]);
+ * const result = JsonDecoder.err([JsonDecoder.customIssue('Invalid number', ['age'])]);
  * // result is { ok: false, issues: [{ code: 'custom', message: 'Invalid number', path: ['age'] }] }
  * ```
  */
+export function err(issues: ReadonlyArray<DecodingIssue>): Result<never>;
+/**
+ * The same result, with an explicit value type. TypeScript uses this signature for a call with one type argument, such as `err<User>(...)`.
+ */
+export function err<T>(issues: ReadonlyArray<DecodingIssue>): Result<T>;
 export function err<T>(issues: ReadonlyArray<DecodingIssue>): Result<T> {
   return { ok: false, issues };
 }

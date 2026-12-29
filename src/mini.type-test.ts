@@ -85,7 +85,7 @@ export const requiredFields = J.object({
   either: J.oneOf([J.string(), J.undefinedValue()]),
   mapped: J.optional(J.string()).map(text => text?.length),
   nothing: J.nullable(J.string()),
-  unchecked: J.fail('')
+  unchecked: J.unknown()
 });
 export const requiredFieldsInfer: Exact<
   J.FromDecoder<typeof requiredFields>,
@@ -158,7 +158,57 @@ export const classOneOfInfers: Exact<
   string | number
 > = true;
 
+// An alternative that extends another one stays in the union.
+type Named = { name: string } | { name: string; age: number };
+export const classOneOfObjects = J.oneOf([
+  J.object({ name: J.string() }),
+  J.object({ name: J.string(), age: J.number() })
+]);
+export const classOneOfObjectsAge = (
+  value: J.FromDecoder<typeof classOneOfObjects>
+): number => ('age' in value ? value.age : 0);
+export const classOneOfObjectsInfers: Exact<
+  J.FromDecoder<typeof classOneOfObjects>,
+  Named
+> = true;
+export const miniOneOfObjects = M.oneOf([
+  M.object({ name: M.string() }),
+  M.object({ name: M.string(), age: M.number() })
+]);
+export const miniOneOfObjectsAge = (
+  value: M.FromDecoder<typeof miniOneOfObjects>
+): number => ('age' in value ? value.age : 0);
+
+// The expected type still reaches the alternatives, so a constant keeps its literal type.
+type Mode = 'dark' | 'light';
+export const classOneOfAnnotated: J.Decoder<Mode> = J.oneOf([
+  J.literal('dark'),
+  J.constant('light')
+]);
+export const miniOneOfAnnotated: M.Decoder<Mode> = M.oneOf([
+  M.literal('dark'),
+  M.constant('light')
+]);
+export const classOneOfField: J.Decoder<{ mode: Mode; tags: string[] }> =
+  J.object({
+    mode: J.oneOf([J.literal('dark'), J.string().map(() => 'light')]),
+    tags: J.oneOf([J.array(J.string()), J.constant([])])
+  });
+
+export const classOneOfGeneric = <T>(item: J.Decoder<T>): J.Decoder<T | null> =>
+  J.oneOf([item, J.nullValue()]);
+export const miniOneOfGeneric = <T>(item: M.Decoder<T>): M.Decoder<T | null> =>
+  M.oneOf([item, M.nullValue()]);
+export const oneOfList = (
+  list: ReadonlyArray<J.Decoder<string>>
+): J.Decoder<string> => J.oneOf(list);
+
+// @ts-expect-error an alternative does not have the expected type
+export const classOneOfWrong: J.Decoder<Mode> = J.oneOf([J.string()]);
+
 // An explicit type argument still states the target type.
+// @ts-expect-error the type argument does not contain every alternative
+export const classOneOfIncomplete = J.oneOf<string>([J.string(), J.number()]);
 export const classOneOfExplicit = J.oneOf<string | number>([
   J.string(),
   J.number()
@@ -405,25 +455,72 @@ export const narrowFunctionIsNotDecoder: Exact<
   never
 > = true;
 
-// --- fail: without a type argument, the output is unknown, not any ------------
+// --- fail and err: without a type argument, the output is never ----------------
 
 export const classTupleWithFail = J.tuple([J.number(), J.fail('')]);
 export const classTupleWithFailInfers: Exact<
   J.FromDecoder<typeof classTupleWithFail>,
-  [number, unknown]
+  [number, never]
 > = true;
 export const miniTupleWithFail = M.tuple([M.number(), M.fail('')]);
 export const miniTupleWithFailInfers: Exact<
   M.FromDecoder<typeof miniTupleWithFail>,
-  [number, unknown]
+  [number, never]
 > = true;
 
 // `never` removes the alternative from the union.
 export const classUnionWithFail = J.discriminatedUnion('kind', {
   circle: J.object({ r: J.number() }),
-  square: J.fail<never>('')
+  square: J.fail('')
 });
 export const classUnionWithFailInfers: Exact<
   J.FromDecoder<typeof classUnionWithFail>,
   { r: number }
 > = true;
+
+// The other branch gives the type.
+export const classFlatMap = J.number().flatMap(age =>
+  age >= 18 ? J.constant(age) : J.fail('')
+);
+export const classFlatMapInfers: Exact<
+  J.FromDecoder<typeof classFlatMap>,
+  number
+> = true;
+export const miniFlatMap = M.flatMap(M.number(), age =>
+  age >= 18 ? M.constant(age) : M.fail('')
+);
+export const miniFlatMapInfers: Exact<
+  M.FromDecoder<typeof miniFlatMap>,
+  number
+> = true;
+export const customDecoder = new J.Decoder(json =>
+  typeof json === 'number' ? J.ok(json) : J.err([J.customIssue('')])
+);
+export const customDecoderInfers: Exact<
+  J.FromDecoder<typeof customDecoder>,
+  number
+> = true;
+
+export const explicitFailures: [J.Decoder<string>, J.Result<string>] = [
+  J.fail<string>(''),
+  J.err<string>([])
+];
+
+// --- unknown: the output is unknown, not any -----------------------------------
+
+// @ts-expect-error the value has no known type
+export const classUnknownLength = J.unknown().map(value => value.length);
+// @ts-expect-error the value has no known type
+export const miniUnknownLength = M.map(M.unknown(), value => value.length);
+
+// --- fallback: the decoder comes first ------------------------------------------
+
+export const classFallback = J.fallback(J.number(), null);
+export const classFallbackInfers: Exact<
+  J.FromDecoder<typeof classFallback>,
+  number | null
+> = true;
+// @ts-expect-error the v4 order of the arguments
+export const classFallbackV4 = J.fallback(0, J.number());
+// @ts-expect-error the v4 order of the arguments
+export const miniFallbackV4 = M.fallback(0, M.number());

@@ -27,6 +27,11 @@ type Case = {
   inputs: unknown[];
 };
 
+const issues: J.DecodingIssue[] = [
+  J.customIssue('first', ['b', 0]),
+  { code: 'invalid_type', message: 'second', path: [], received: 1 }
+];
+
 const cases: Case[] = [
   {
     name: 'string',
@@ -65,9 +70,9 @@ const cases: Case[] = [
     inputs: ['ignored', null, undefined]
   },
   {
-    name: 'succeed',
-    main: () => J.succeed(),
-    mini: () => M.succeed(),
+    name: 'unknown',
+    main: () => J.unknown(),
+    mini: () => M.unknown(),
     inputs: ['anything', null, undefined, { a: 1 }]
   },
   {
@@ -75,6 +80,12 @@ const cases: Case[] = [
     main: () => J.fail<string>('always broken'),
     mini: () => M.fail<string>('always broken'),
     inputs: ['x', null]
+  },
+  {
+    name: 'fail with a list of issues',
+    main: () => J.object({ a: J.fail(issues) }),
+    mini: () => M.object({ a: M.fail(issues) }),
+    inputs: [{ a: 1 }, {}]
   },
   {
     name: 'literal',
@@ -190,8 +201,8 @@ const cases: Case[] = [
   },
   {
     name: 'fallback',
-    main: () => J.fallback(0, J.number()),
-    mini: () => M.fallback(0, M.number()),
+    main: () => J.fallback(J.number(), 0),
+    mini: () => M.fallback(M.number(), 0),
     inputs: [5, 'nope', null, undefined]
   },
   {

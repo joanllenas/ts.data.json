@@ -253,7 +253,7 @@ describe('basic-usage -- arrays', () => {
 
 describe('basic-usage -- error recovery', () => {
   it('fallback returns the default value when decoding fails', () => {
-    const numberOrZero = JsonDecoder.fallback(0, JsonDecoder.number());
+    const numberOrZero = JsonDecoder.fallback(JsonDecoder.number(), 0);
     expectOk(numberOrZero.decode('not a number'), 0);
   });
 
