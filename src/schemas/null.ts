@@ -25,12 +25,3 @@ import { nullFn } from '../internal/schemas';
 export function nullValue(): Decoder<null> {
   return new Decoder(nullFn());
 }
-
-// A bare `export { nullValue as null }` loses the tag in the emitted declarations.
-/**
- * @deprecated Use {@link nullValue} instead. Removed in 5.0.0.
- * @category Primitives
- */
-const nullAlias = nullValue;
-
-export { nullAlias as null };

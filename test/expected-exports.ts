@@ -25,7 +25,6 @@ export const MAIN_EXPORTS = [
   'literal',
   'mapErr',
   'mapOk',
-  'null',
   'nullValue',
   'nullable',
   'number',
@@ -37,7 +36,6 @@ export const MAIN_EXPORTS = [
   'record',
   'string',
   'tuple',
-  'undefined',
   'undefinedValue',
   'unknown',
   'unwrap'
@@ -90,10 +88,7 @@ export const MINI_EXPORTS = [
 
 /** Names the main entry has and mini does not, on purpose. The value is the reason. */
 export const ONLY_IN_MAIN: Readonly<Record<string, string>> = {
-  Decoder: 'mini exports a Decoder type, so the class is main-only by design',
-  null: 'deprecated alias kept for 4.x compatibility in the main entry only, removed in 5.0.0',
-  undefined:
-    'deprecated alias kept for 4.x compatibility in the main entry only, removed in 5.0.0'
+  Decoder: 'mini exports a Decoder type, so the class is main-only by design'
 };
 
 /** Names mini has and the main entry does not, on purpose. */

@@ -28,6 +28,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [15. succeed() is now unknown()](#15-succeed-is-now-unknown)
   - [16. fallback() takes the decoder first](#16-fallback-takes-the-decoder-first)
   - [17. oneOf(), fail() and err() have more precise types](#17-oneof-fail-and-err-have-more-precise-types)
+  - [18. null() and undefined() are removed](#18-null-and-undefined-are-removed)
 
 TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted. Read section 13 too, because an absent key is now absent from the result.
 
@@ -521,3 +522,14 @@ const evenDecoder = JsonDecoder.number().flatMap(n => (n % 2 === 0 ? JsonDecoder
 `fail<User>('...')` and `err<User>([...])` still compile, but you can remove the type argument.
 
 `fail()` also accepts a list of issues now. See [Compare two fields](advanced-usage.md#compare-two-fields).
+
+### 18. null() and undefined() are removed
+
+These two names were deprecated in v4. Only the names change:
+
+| v4                        | v5                             |
+| ------------------------- | ------------------------------ |
+| `JsonDecoder.null()`      | `JsonDecoder.nullValue()`      |
+| `JsonDecoder.undefined()` | `JsonDecoder.undefinedValue()` |
+
+`ts.data.json/mini` does not change, because it has only the new names since 4.3.0.

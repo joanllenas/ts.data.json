@@ -14,8 +14,8 @@ export {
 export { string } from './schemas/string';
 export { number } from './schemas/number';
 export { boolean } from './schemas/boolean';
-export { nullValue, null } from './schemas/null';
-export { undefinedValue, undefined } from './schemas/undefined';
+export { nullValue } from './schemas/null';
+export { undefinedValue } from './schemas/undefined';
 export { literal } from './schemas/literal';
 export { enumeration } from './schemas/enum';
 

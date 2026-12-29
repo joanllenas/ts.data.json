@@ -115,20 +115,4 @@ describe('published package contract', () => {
       ).toEqual([]);
     }
   });
-
-  it('keeps the deprecation tags on the aliases removed in 5.0.0', () => {
-    // Without the tag, editors show no warning before 5.0.0 removes the aliases.
-    // Main entry only. Delete this test together with the aliases.
-    const declarations = [
-      'dist/types/src/schemas/null.d.ts',
-      'dist/types/src/schemas/undefined.d.ts',
-      'dist/types-cjs/src/schemas/null.d.cts',
-      'dist/types-cjs/src/schemas/undefined.d.cts'
-    ];
-    for (const path of declarations) {
-      expect(readFileSync(resolve(root, path), 'utf8')).toContain(
-        '@deprecated'
-      );
-    }
-  });
 });

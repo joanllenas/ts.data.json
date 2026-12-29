@@ -506,3 +506,12 @@ describe('v5-migration -- oneOf(), fail() and err() have more precise types', ()
     ]);
   });
 });
+
+describe('v5-migration -- null() and undefined() are removed', () => {
+  it('nullValue() and undefinedValue() replace them', () => {
+    expect(Object.keys(JsonDecoder)).not.toContain('null');
+    expect(Object.keys(JsonDecoder)).not.toContain('undefined');
+    expectOk(JsonDecoder.nullValue().decode(null), null);
+    expectOk(JsonDecoder.undefinedValue().decode(undefined), undefined);
+  });
+});
