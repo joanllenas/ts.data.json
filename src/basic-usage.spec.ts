@@ -51,6 +51,42 @@ describe('basic-usage -- simple types', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+describe('basic-usage -- enums', () => {
+  enum Color {
+    Red = 'red',
+    Blue = 'blue'
+  }
+
+  enum Priority {
+    Low = 1,
+    High = 2
+  }
+
+  it('decodes a value of a string enum', () => {
+    const colorDecoder = JsonDecoder.enumeration(Color);
+
+    expectOk(colorDecoder.decode('red'), Color.Red);
+    expectErrWithIssues(colorDecoder.decode('green'), [
+      { message: '"green" is not a valid enum value', path: [] }
+    ]);
+  });
+
+  it('rejects an unknown value and a member name of a numeric enum', () => {
+    const priorityDecoder = JsonDecoder.enumeration(Priority);
+
+    expectErrWithIssues(priorityDecoder.decode(3), [
+      { message: '3 is not a valid enum value', path: [] }
+    ]);
+    expectErrWithIssues(priorityDecoder.decode('Low'), [
+      { message: '"Low" is not a valid enum value', path: [] }
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Object Decoding
 // ---------------------------------------------------------------------------
 
@@ -329,6 +365,20 @@ describe('basic-usage -- handling results', () => {
         'id: "bad" is not a valid number',
         'name: 42 is not a valid string'
       ]);
+    }
+  });
+
+  it('code identifies the kind of failure', () => {
+    const result = JsonDecoder.objectStrict({
+      id: JsonDecoder.number()
+    }).decode({ id: 'bad', extra: true });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      const unknownKeys = result.issues.filter(
+        issue => issue.code === 'unknown_key'
+      );
+      expect(unknownKeys.map(issue => issue.path)).toEqual([['extra']]);
     }
   });
 

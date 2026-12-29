@@ -115,6 +115,21 @@ export const explicitOutputs: [
   M.object<WithRequiredKey>({ age: M.optional(M.number()) }),
   M.objectStrict<WithRequiredKey>({ age: M.optional(M.number()) })
 ];
+
+// The README says this about `object<User>(...)`.
+interface WithOptionalKey {
+  name: string;
+  age?: number;
+}
+// @ts-expect-error the optional field has no decoder
+export const classMissingField = J.object<WithOptionalKey>({
+  name: J.string()
+});
+// @ts-expect-error the optional field has no decoder
+export const miniMissingField = M.object<WithOptionalKey>({
+  name: M.string()
+});
+
 // @ts-expect-error without the type argument, the key can be absent
 export const classRequiredKey: J.Decoder<WithRequiredKey> = J.object({
   age: J.optional(J.number())
