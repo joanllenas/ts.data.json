@@ -20,6 +20,8 @@ import { mapOk, unwrap, type Result } from './utils/result';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
   EnumObjectOf,
+  ObjectOutput,
+  OptionalMark,
   OutputOf,
   OutputsOf,
   UnionToIntersectionOf,
@@ -82,6 +84,9 @@ export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 
 /** @category Internal Types */
 export type { EmptyObject } from './internal/schemas';
+
+/** @category Internal Types */
+export type { ObjectOutput } from './internal/types';
 
 // ---------------------------------------------------------------------------
 // Core types
@@ -242,12 +247,26 @@ export const record: <V>(decoder: Decoder<V>) => Decoder<{ [K: string]: V }> =
   recordFn;
 
 /**
+ * The decoder that {@link optional} returns. An object decoder infers an optional property for it.
+ *
+ * It is a `Decoder<T | undefined>`. The `~optional` property exists only in the types.
+ *
+ * @category Internal Types
+ */
+export interface OptionalDecoder<T> extends OptionalMark {
+  (json: unknown): Result<T | undefined>;
+}
+
+/**
  * Decoder that accepts the decoded value or `undefined`.
+ *
+ * In an object decoder, the field becomes an optional property.
+ * When the key is absent from the input, it is absent from the result too.
  *
  * @category Utils
  * @function
  */
-export const optional: <T>(decoder: Decoder<T>) => Decoder<T | undefined> =
+export const optional: <T>(decoder: Decoder<T>) => OptionalDecoder<T> =
   optionalFn;
 
 /**
@@ -309,8 +328,22 @@ const fieldsOf = <T>(decoders: DecoderObject<T>) =>
  * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
  * Reads only own keys, so an inherited key is `undefined`.
  *
+ * The output type is inferred from the decoders. A field with {@link optional} becomes an optional property.
+ * Pass an explicit type argument to state the output type instead.
+ *
+ * When a key is absent from the input and its decoder returns `undefined`, the key is absent from the result too.
+ *
  * @category Data Structures
  */
+export function object<T, Fields>(
+  decoders: DecoderObject<T> & Fields
+): Decoder<ObjectOutput<T, Fields>>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `object<User>(...)`.
+ *
+ * @category Data Structures
+ */
+export function object<T>(decoders: DecoderObject<T>): Decoder<T>;
 export function object<T>(decoders: DecoderObject<T>): Decoder<T> {
   return objectFn<T>(fieldsOf(decoders));
 }
@@ -320,6 +353,15 @@ export function object<T>(decoders: DecoderObject<T>): Decoder<T> {
  *
  * @category Data Structures
  */
+export function objectStrict<T, Fields>(
+  decoders: DecoderObjectStrict<T> & Fields
+): Decoder<ObjectOutput<T, Fields>>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `objectStrict<User>(...)`.
+ *
+ * @category Data Structures
+ */
+export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T>;
 export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T> {
   return objectStrictFn<T>(fieldsOf(decoders));
 }

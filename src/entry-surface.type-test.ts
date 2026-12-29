@@ -15,6 +15,8 @@ export type MainTypeSurface = {
   DecodingIssueCode: J.DecodingIssueCode;
   DecoderObject: J.DecoderObject<{ a: string }>;
   DecoderObjectStrict: J.DecoderObjectStrict<{ a: string }>;
+  ObjectOutput: J.ObjectOutput<{ a: string }, { a: J.Decoder<string> }>;
+  OptionalDecoder: J.OptionalDecoder<string>;
   DecoderOutput: J.DecoderOutput<J.Decoder<boolean>>;
   TupleOfResults: J.TupleOfResults<[J.Decoder<number>]>;
   AllOfOutput: J.AllOfOutput<[J.Decoder<{ a: number }>]>;
@@ -33,6 +35,8 @@ export type MiniTypeSurface = {
   DecodingIssueCode: M.DecodingIssueCode;
   DecoderObject: M.DecoderObject<{ a: string }>;
   DecoderObjectStrict: M.DecoderObjectStrict<{ a: string }>;
+  ObjectOutput: M.ObjectOutput<{ a: string }, { a: M.Decoder<string> }>;
+  OptionalDecoder: M.OptionalDecoder<string>;
   DecoderOutput: M.DecoderOutput<M.Decoder<boolean>>;
   TupleOfResults: M.TupleOfResults<[M.Decoder<number>]>;
   AllOfOutput: M.AllOfOutput<[M.Decoder<{ a: number }>]>;

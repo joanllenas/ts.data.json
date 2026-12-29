@@ -6,6 +6,9 @@
 
 import { Decoder } from '../core';
 import { objectFn, normalizeFields, type FieldSpec } from '../internal/schemas';
+import type { ObjectOutput } from '../internal/types';
+
+export type { ObjectOutput } from '../internal/types';
 
 /**
  * Represents an object that maps properties of a TypeScript type `T` to
@@ -46,6 +49,11 @@ export type DecoderObject<T> = {
  * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
  * Reads only own keys, so an inherited key is `undefined`.
  *
+ * The output type is inferred from the decoders. A field with {@link optional} becomes an optional property.
+ * Pass an explicit type argument to state the output type instead.
+ *
+ * When a key is absent from the input and its decoder returns `undefined`, the key is absent from the result too.
+ *
  * @category Data Structures
  * @param decoders Key/value pairs of decoders for each object field.
  * @returns A decoder that validates and returns objects matching the specified structure
@@ -76,6 +84,17 @@ export type DecoderObject<T> = {
  *
  * @example
  * ```ts
+ * // Without a type argument, the output type is inferred
+ * const userDecoder = JsonDecoder.object({
+ *   name: JsonDecoder.string(),
+ *   age: JsonDecoder.optional(JsonDecoder.number())
+ * }); // Decoder<{ name: string; age?: number }>
+ *
+ * userDecoder.decode({ name: 'John' }); // Ok({ name: 'John' })
+ * ```
+ *
+ * @example
+ * ```ts
  * // Use `fromKey` to map TypeScript properties to different JSON keys
  * const userDecoder = JsonDecoder.object<User>({
  *   firstName: { fromKey: 'first_name', decoder: JsonDecoder.string() },
@@ -84,6 +103,15 @@ export type DecoderObject<T> = {
  * });
  * ```
  */
+export function object<T, Fields>(
+  decoders: DecoderObject<T> & Fields
+): Decoder<ObjectOutput<T, Fields>>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `object<User>(...)`.
+ *
+ * @category Data Structures
+ */
+export function object<T>(decoders: DecoderObject<T>): Decoder<T>;
 export function object<T>(decoders: DecoderObject<T>): Decoder<T> {
   return new Decoder<T>(
     objectFn<T>(

@@ -113,6 +113,13 @@ try {
 }
 ```
 
+When the JSON does not contain an optional field, the result does not contain it either:
+
+```typescript
+userDecoder.decode({ id: 1, name: 'John Doe', email: 'john@example.com' });
+// Ok({ value: { id: 1, name: 'John Doe', email: 'john@example.com' } })
+```
+
 ## Nested Objects
 
 For complex objects with nested structures:
@@ -316,12 +323,13 @@ import { FromDecoder } from 'ts.data.json';
 const userDecoder = JsonDecoder.object({
   id: JsonDecoder.number(),
   name: JsonDecoder.string(),
-  email: JsonDecoder.string()
+  email: JsonDecoder.string(),
+  age: JsonDecoder.optional(JsonDecoder.number())
 });
 
 // Instead of manually defining the User interface:
 type User = JsonDecoder.FromDecoder<typeof userDecoder>;
-// type User = { id: number; name: string; email: string }
+// type User = { id: number; name: string; email: string; age?: number }
 ```
 
 ## Choosing an Entry Point

@@ -23,8 +23,9 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [10. enumeration() rejects the names of a numeric enum](#10-enumeration-rejects-the-names-of-a-numeric-enum)
   - [11. Input that v4 decoded incorrectly](#11-input-that-v4-decoded-incorrectly)
   - [12. A custom decoder receives unknown](#12-a-custom-decoder-receives-unknown)
+  - [13. An optional field is an optional property](#13-an-optional-field-is-an-optional-property)
 
-TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted.
+TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted. Read section 13 too, because an absent key is now absent from the result.
 
 ## Breaking Changes
 
@@ -370,3 +371,62 @@ Two inferred types change:
 
 - **`fail()` without a type argument** inside `tuple`, `allOf` or `discriminatedUnion` now gives an output of the type `unknown` instead of `any`. In `discriminatedUnion` and `oneOf`, write `fail<never>('...')` to remove that alternative from the output type.
 - **`FromDecoder`** returns `never` for an object that is not a decoder. In v4 it also accepted an object that only had a similar `decode` method.
+
+### 13. An optional field is an optional property
+
+This section is about `object` and `objectStrict`.
+
+**An absent key stays absent.** In v4, the result contained a key for every field, with the value `undefined` when the key was not in the input. In v5 the result does not contain that key.
+
+```typescript
+const userDecoder = JsonDecoder.object({
+  name: JsonDecoder.string(),
+  age: JsonDecoder.optional(JsonDecoder.number())
+});
+
+userDecoder.decode({ name: 'Marty' });
+// v4: Ok({ value: { name: 'Marty', age: undefined } })
+// v5: Ok({ value: { name: 'Marty' } })
+```
+
+`user.age` is `undefined` in both versions, and `JSON.stringify` returns the same text. Your code is affected if it uses the keys of the result:
+
+- `Object.keys(user)` does not contain `age`, and `'age' in user` is `false`.
+- `{ ...defaults, ...user }` keeps the value of `defaults.age`. In v4, `undefined` replaced it.
+- A strict comparison in a test, such as `toStrictEqual`, fails if it expects `age: undefined`.
+
+The rule is the same for every decoder that returns `undefined` for an absent key, such as `undefinedValue()` or `succeed()`. If the input contains the key with the value `undefined`, the result contains it too. This is not possible in JSON text.
+
+If you need the key in every result, add it with `map`:
+
+```typescript
+const userWithAgeDecoder = userDecoder.map(user => ({ ...user, age: user.age }));
+
+userWithAgeDecoder.decode({ name: 'Marty' }); // Ok({ value: { name: 'Marty', age: undefined } })
+```
+
+**The inferred type is optional.** If you use `object<User>(...)` with an explicit type argument, the output type is still `User`. Without it, a field with `optional()` now gives an optional property:
+
+```typescript
+type User = JsonDecoder.FromDecoder<typeof userDecoder>;
+// v4: { name: string; age: number | undefined }
+// v5: { name: string; age?: number }
+```
+
+You do not need an interface only to make the property optional.
+
+TypeScript now reports an error in these two cases:
+
+- You assign the result to a type that requires the key, such as `{ name: string; age: number | undefined }`. Change the type to `age?: number`.
+- A generic function passes its parameter `fields: DecoderObject<T>` to `object(fields)` and returns a `Decoder<T>`. Write `object<T>(fields)`.
+
+With an explicit type argument, TypeScript cannot report the first case. If your `User` has `age: number | undefined`, change it to `age?: number`.
+
+Only `optional()` makes the property optional. The type of `optional(...).map(...)` does not change. To make that property optional, call `map` inside `optional()`:
+
+```typescript
+const eventDecoder = JsonDecoder.object({
+  endsAt: JsonDecoder.optional(JsonDecoder.string().map(text => new Date(text)))
+});
+// Decoder<{ endsAt?: Date }>
+```

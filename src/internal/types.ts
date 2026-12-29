@@ -56,6 +56,35 @@ export type IntersectionOfOutputs<T extends readonly unknown[]> =
   UnionToIntersectionOf<OutputOf<T[number]>>;
 
 /**
+ * The property that marks the decoder that `optional()` returns. It exists only in the types.
+ *
+ * The output type of a decoder is not enough to find an optional field. In a generic function,
+ * TypeScript cannot know if `T` contains `undefined`, so it does not resolve the type of the whole object.
+ *
+ * The key is a string and not a `unique symbol`, because the ESM and the CommonJS declarations each have their own symbol.
+ *
+ * @internal
+ */
+export type OptionalMark = { readonly '~optional'?: true };
+
+/** The decoder of an object field, which is either a decoder or a `{ fromKey, decoder }` pair. */
+type DecoderOfField<Field> = Field extends {
+  fromKey: string;
+  decoder: infer D;
+}
+  ? D
+  : Field;
+
+/** The keys of the fields that `optional()` decodes. */
+type OptionalKeysOf<Fields> = {
+  [K in keyof Fields]: keyof OptionalMark extends keyof DecoderOfField<
+    Fields[K]
+  >
+    ? K
+    : never;
+}[keyof Fields];
+
+/**
  * An enum object whose member values have the type `E`.
  *
  * The key is not `string`, because that also matches the index signature `[x: number]: string`,
@@ -74,3 +103,20 @@ export type EnumObjectOf<E extends string | number> = Readonly<
  * @category Internal Types
  */
 export type EmptyObject = Record<string, never>;
+
+// Declared with its public name. With an alias in each entry point, the declarations of a consumer refer to this file.
+/**
+ * The type that `object` and `objectStrict` infer: `T`, with an optional property for each field of `Fields`
+ * that `optional` decodes.
+ *
+ * Without optional fields the result is `T` itself, so a generic function can still read its properties.
+ * The last mapped type only joins the two parts, so that an editor shows one object.
+ *
+ * @category Internal Types
+ */
+export type ObjectOutput<T, Fields> = [OptionalKeysOf<Fields>] extends [never]
+  ? T
+  : Omit<T, OptionalKeysOf<Fields>> &
+        Partial<Pick<T, OptionalKeysOf<Fields> & keyof T>> extends infer Output
+    ? { [K in keyof Output]: Output[K] }
+    : never;

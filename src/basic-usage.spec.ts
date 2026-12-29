@@ -88,7 +88,7 @@ describe('basic-usage -- object decoding', () => {
         name: 'John Doe',
         email: 'john@example.com'
       }),
-      { id: 1, name: 'John Doe', email: 'john@example.com', age: undefined }
+      { id: 1, name: 'John Doe', email: 'john@example.com' }
     );
   });
 
@@ -375,10 +375,16 @@ describe('basic-usage -- type inference', () => {
     const inlineDecoder = JsonDecoder.object({
       id: JsonDecoder.number(),
       name: JsonDecoder.string(),
-      email: JsonDecoder.string()
+      email: JsonDecoder.string(),
+      age: JsonDecoder.optional(JsonDecoder.number())
     });
 
     type InferredUser = FromDecoder<typeof inlineDecoder>;
+    const withoutAge: InferredUser = {
+      id: 1,
+      name: 'Alice',
+      email: 'alice@example.com'
+    };
 
     const result = inlineDecoder.decode({
       id: 1,
@@ -388,11 +394,7 @@ describe('basic-usage -- type inference', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       const user: InferredUser = result.value;
-      expect(user).toEqual({
-        id: 1,
-        name: 'Alice',
-        email: 'alice@example.com'
-      });
+      expect(user).toStrictEqual(withoutAge);
     }
   });
 });

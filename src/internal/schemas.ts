@@ -337,25 +337,45 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
   };
 }
 
+/**
+ * Decodes each field of `json` into a new object. Appends the issues of the fields that fail to `allIssues`.
+ *
+ * A key that is absent from `json` stays absent when its decoder returns `undefined`,
+ * because an optional field has the type `key?: T`.
+ */
+function decodeFields(
+  json: Record<string, unknown>,
+  fields: ReadonlyArray<ObjectField>,
+  allIssues: DecodingIssue[]
+): Record<string, unknown> {
+  const decoded: Record<string, unknown> = {};
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
+    const result = field.decode(getOwn(json, field.sourceKey));
+    if (!result.ok) {
+      appendIssues(allIssues, prependPath(result.issues, field.key));
+    } else if (
+      result.value !== undefined ||
+      Object.hasOwn(json, field.sourceKey) ||
+      // Without an own key, reading `constructor` returns the member of `Object.prototype`.
+      field.key in decoded
+    ) {
+      setOwn(decoded, field.key, result.value);
+    }
+  }
+  return decoded;
+}
+
 /** @internal */
 export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
   return (json: unknown) => {
     if (isObject(json)) {
-      const result: any = {};
       const allIssues: DecodingIssue[] = [];
-      for (let i = 0; i < fields.length; i++) {
-        const field = fields[i];
-        const r = field.decode(getOwn(json, field.sourceKey));
-        if (r.ok) {
-          setOwn(result, field.key, r.value);
-        } else {
-          appendIssues(allIssues, prependPath(r.issues, field.key));
-        }
-      }
+      const result = decodeFields(json, fields, allIssues);
       if (allIssues.length > 0) {
         return err<T>(allIssues);
       }
-      return ok<T>(result);
+      return ok(result as T);
     } else {
       return err<T>(objectError(json, 'object'));
     }
@@ -382,20 +402,11 @@ export function objectStrictFn<T>(
           });
         }
       }
-      const result: any = {};
-      for (let i = 0; i < fields.length; i++) {
-        const field = fields[i];
-        const r = field.decode(getOwn(json, field.sourceKey));
-        if (r.ok) {
-          setOwn(result, field.key, r.value);
-        } else {
-          appendIssues(allIssues, prependPath(r.issues, field.key));
-        }
-      }
+      const result = decodeFields(json, fields, allIssues);
       if (allIssues.length > 0) {
         return err<T>(allIssues);
       }
-      return ok<T>(result);
+      return ok(result as T);
     } else {
       return err<T>(objectError(json, 'object'));
     }

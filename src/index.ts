@@ -21,7 +21,11 @@ export { enumeration } from './schemas/enum';
 // Data structures
 export { array } from './schemas/array';
 export { tuple, type TupleOfResults } from './schemas/tuple';
-export { object, type DecoderObject } from './schemas/object';
+export {
+  object,
+  type DecoderObject,
+  type ObjectOutput
+} from './schemas/object';
 export {
   objectStrict,
   type DecoderObjectStrict
@@ -38,7 +42,7 @@ export {
   type UnionToIntersection
 } from './schemas/all-of';
 export { discriminatedUnion } from './schemas/discriminated-union';
-export { optional } from './schemas/optional';
+export { optional, type OptionalDecoder } from './schemas/optional';
 export { nullable } from './schemas/nullable';
 export { lazy } from './schemas/lazy';
 

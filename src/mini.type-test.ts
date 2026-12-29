@@ -31,6 +31,119 @@ export const classObjectInfers: Exact<
   { id: number; name: string }
 > = true;
 
+// --- object: an optional() field is an optional property ----------------------
+
+type Profile = { id: number; age?: number; nickName?: string };
+
+export const classOptionalField = J.object({
+  id: J.number(),
+  age: J.optional(J.number()),
+  nickName: { fromKey: 'nick', decoder: J.optional(J.string()) }
+});
+export const classOptionalFieldInfers: Exact<
+  J.FromDecoder<typeof classOptionalField>,
+  Profile
+> = true;
+
+export const miniOptionalField = M.object({
+  id: M.number(),
+  age: M.optional(M.number()),
+  nickName: { fromKey: 'nick', decoder: M.optional(M.string()) }
+});
+export const miniOptionalFieldInfers: Exact<
+  M.FromDecoder<typeof miniOptionalField>,
+  Profile
+> = true;
+
+export const classStrictOptionalField = J.objectStrict({
+  id: J.number(),
+  age: J.optional(J.number()),
+  nickName: J.optional(J.string())
+});
+export const classStrictOptionalFieldInfers: Exact<
+  J.FromDecoder<typeof classStrictOptionalField>,
+  Profile
+> = true;
+
+export const miniStrictOptionalField = M.objectStrict({
+  id: M.number(),
+  age: M.optional(M.number()),
+  nickName: M.optional(M.string())
+});
+export const miniStrictOptionalFieldInfers: Exact<
+  M.FromDecoder<typeof miniStrictOptionalField>,
+  Profile
+> = true;
+
+// `Exact` alone cannot detect this: `any` is equal to every type.
+// @ts-expect-error the property can be absent
+export const optionalFieldIsNotAny: { age: number | undefined } =
+  classOptionalField.parse({});
+
+// Only `optional()` makes a property optional.
+export const requiredFields = J.object({
+  either: J.oneOf([J.string(), J.undefinedValue()]),
+  mapped: J.optional(J.string()).map(text => text?.length),
+  nothing: J.nullable(J.string()),
+  unchecked: J.fail('')
+});
+export const requiredFieldsInfer: Exact<
+  J.FromDecoder<typeof requiredFields>,
+  {
+    either: string | undefined;
+    mapped: number | undefined;
+    nothing: string | null;
+    unchecked: unknown;
+  }
+> = true;
+
+// An explicit type argument states the output, so it stays exactly the same type.
+type WithRequiredKey = { age: number | undefined };
+export const explicitOutputs: [
+  J.Decoder<WithRequiredKey>,
+  J.Decoder<WithRequiredKey>,
+  M.Decoder<WithRequiredKey>,
+  M.Decoder<WithRequiredKey>
+] = [
+  J.object<WithRequiredKey>({ age: J.optional(J.number()) }),
+  J.objectStrict<WithRequiredKey>({ age: J.optional(J.number()) }),
+  M.object<WithRequiredKey>({ age: M.optional(M.number()) }),
+  M.objectStrict<WithRequiredKey>({ age: M.optional(M.number()) })
+];
+// @ts-expect-error without the type argument, the key can be absent
+export const classRequiredKey: J.Decoder<WithRequiredKey> = J.object({
+  age: J.optional(J.number())
+});
+// @ts-expect-error without the type argument, the key can be absent
+export const miniRequiredKey: M.Decoder<WithRequiredKey> = M.object({
+  age: M.optional(M.number())
+});
+
+// The type of the variable still reaches the callbacks and the constants.
+type Theme = { mode: 'dark' | 'light'; tags: string[]; accent?: 'red' };
+export const classAnnotated: J.Decoder<Theme> = J.object({
+  mode: J.string().map(text => (text === 'dark' ? 'dark' : 'light')),
+  tags: J.constant([]),
+  accent: J.optional(J.string().map(() => 'red'))
+});
+export const miniAnnotated: M.Decoder<Theme> = M.object({
+  mode: M.map(M.string(), text => (text === 'dark' ? 'dark' : 'light')),
+  tags: M.constant([]),
+  accent: M.optional(M.map(M.string(), () => 'red'))
+});
+
+// In a generic function, TypeScript must still resolve the type of the object.
+type Page<T> = { items: T[]; first: T; next?: T };
+export const classGeneric = <T>(item: J.Decoder<T>): J.Decoder<Page<T>> =>
+  J.object({ items: J.array(item), first: item, next: J.optional(item) });
+export const miniGeneric = <T>(item: M.Decoder<T>): M.Decoder<Page<T>> =>
+  M.object({ items: M.array(item), first: item, next: M.optional(item) });
+export const genericFirst = <T>(item: J.Decoder<T>): J.Decoder<T> =>
+  J.object({ first: item, next: J.optional(item) }).map(page => page.first);
+export const genericFields = <T>(
+  fields: J.DecoderObject<T>
+): J.Decoder<T | null> => J.nullable(J.object<T>(fields));
+
 // --- oneOf: infers the union of its alternatives -----------------------------
 
 export const miniOneOf = M.oneOf([M.string(), M.number()]);

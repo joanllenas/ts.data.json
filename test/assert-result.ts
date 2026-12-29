@@ -7,7 +7,8 @@ export type ExpectedIssue = Pick<DecodingIssue, 'message' | 'path'> &
   Partial<DecodingIssue>;
 
 export const expectOk = <T>(result: Result<T>, expectedValue: T): void => {
-  expect(result).toEqual(ok(expectedValue));
+  // `toEqual` ignores a key whose value is `undefined`.
+  expect(result).toStrictEqual(ok(expectedValue));
 };
 
 /** Accepts `unknown`, so it also checks the `cause` of a thrown error. */

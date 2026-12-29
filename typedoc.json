@@ -15,6 +15,7 @@
   "excludeInternal": true,
   "intentionallyNotExported": [
     "EnumObjectOf",
+    "OptionalKeysOf",
     "OutputOf",
     "OutputsOf",
     "UnionToIntersectionOf",

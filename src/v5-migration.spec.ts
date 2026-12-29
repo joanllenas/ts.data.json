@@ -353,3 +353,73 @@ describe('v5-migration -- a custom decoder receives unknown', () => {
     ]);
   });
 });
+
+describe('v5-migration -- an optional field is an optional property', () => {
+  const userDecoder = JsonDecoder.object({
+    name: JsonDecoder.string(),
+    age: JsonDecoder.optional(JsonDecoder.number())
+  });
+  type User = JsonDecoder.FromDecoder<typeof userDecoder>;
+  const json = { name: 'Marty' };
+
+  it('the result does not contain an absent key', () => {
+    const user = userDecoder.parse(json);
+    expect(user).toStrictEqual({ name: 'Marty' });
+    expect(user.age).toBe(undefined);
+    expect(Object.keys(user)).toEqual(['name']);
+    expect('age' in user).toBe(false);
+    expect({ age: 17, ...user }).toStrictEqual({ name: 'Marty', age: 17 });
+  });
+
+  it('the result contains a key that is undefined in the input', () => {
+    expectOk(userDecoder.decode({ ...json, age: undefined }), {
+      name: 'Marty',
+      age: undefined
+    });
+  });
+
+  it('the decoder of the guide adds the key to every result', () => {
+    const userWithAgeDecoder: JsonDecoder.Decoder<{
+      name: string;
+      age: number | undefined;
+    }> = userDecoder.map(user => ({ ...user, age: user.age }));
+    expectOk(userWithAgeDecoder.decode(json), {
+      name: 'Marty',
+      age: undefined
+    });
+  });
+
+  it('the inferred type does not require the key', () => {
+    const user: User = { name: 'Marty' };
+    expectOk(userDecoder.decode(json), user);
+
+    // @ts-expect-error the target type requires the key
+    const withRequiredKey: { name: string; age: number | undefined } = user;
+    expect(withRequiredKey).toBe(user);
+  });
+
+  it('a generic function passes the type argument', () => {
+    const listOf = <T>(
+      fields: JsonDecoder.DecoderObject<T>
+    ): JsonDecoder.Decoder<T[]> =>
+      JsonDecoder.array(JsonDecoder.object<T>(fields));
+    const usersDecoder = listOf<User>({
+      name: JsonDecoder.string(),
+      age: JsonDecoder.optional(JsonDecoder.number())
+    });
+    expectOk(usersDecoder.decode([json]), [{ name: 'Marty' }]);
+  });
+
+  it('map() inside optional() keeps the property optional', () => {
+    const eventDecoder = JsonDecoder.object({
+      endsAt: JsonDecoder.optional(
+        JsonDecoder.string().map(text => new Date(text))
+      )
+    });
+    const withoutEnd: JsonDecoder.FromDecoder<typeof eventDecoder> = {};
+    expectOk(eventDecoder.decode({}), withoutEnd);
+    expectOk(eventDecoder.decode({ endsAt: '1985-10-26T01:21:00Z' }), {
+      endsAt: new Date('1985-10-26T01:21:00Z')
+    });
+  });
+});

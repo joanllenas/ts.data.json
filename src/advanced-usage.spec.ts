@@ -118,10 +118,10 @@ describe('advanced-usage -- recursive types', () => {
     expectOk(treeDecoder.decode(validTree), {
       value: 'root',
       children: [
-        { value: 'child1', children: undefined },
+        { value: 'child1' },
         {
           value: 'child2',
-          children: [{ value: 'grandchild', children: undefined }]
+          children: [{ value: 'grandchild' }]
         }
       ]
     });
