@@ -188,7 +188,7 @@ describe('decode() returns an Err for', () => {
     const mainResult = J.object({ items: J.array(J.string()) }).decode(json);
     const miniResult = M.decode(M.object({ items: M.array(M.string()) }), json);
     for (const result of [mainResult, miniResult]) {
-      const issues = result.isOk() ? [] : result.issues;
+      const issues = result.ok ? [] : result.issues;
       expect(issues.length).toBe(count);
       expect(issues[count - 1].path).toEqual(['items', count - 1]);
     }
@@ -201,7 +201,7 @@ describe('allOf', () => {
     const result = J.allOf([J.array(J.string()), J.array(J.string())]).decode(
       new Array(count).fill(1)
     );
-    expect(result.isOk() ? 0 : result.issues.length).toBe(count * 2);
+    expect(result.ok ? 0 : result.issues.length).toBe(count * 2);
   });
 });
 

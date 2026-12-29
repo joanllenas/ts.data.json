@@ -6,11 +6,7 @@
 
 import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
-import {
-  formatIssues,
-  standardSchemaProps,
-  type DecodeFn
-} from './internal/runtime';
+import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type { OutputOf } from './internal/types';
 export { formatIssuePath } from './internal/runtime';
 
@@ -96,13 +92,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   parse(json: any): T {
-    const result = this.decode(json);
-    if (result.isOk()) {
-      return result.value;
-    } else {
-      const failure = result as Result.Err<T>;
-      throw new Error(formatIssues(failure.issues), { cause: failure.issues });
-    }
+    return Result.unwrap(this.decode(json));
   }
 
   /**
@@ -147,17 +137,8 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   decodePromise(json: any): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const result = this.decode(json);
-      if (result.isOk()) {
-        return resolve(result.value);
-      } else {
-        const failure = result as Result.Err<T>;
-        return reject(
-          new Error(formatIssues(failure.issues), { cause: failure.issues })
-        );
-      }
-    });
+    // An exception in the executor rejects the promise.
+    return new Promise(resolve => resolve(Result.unwrap(this.decode(json))));
   }
 
   /**
@@ -177,14 +158,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   map<O>(fn: (value: T) => O): Decoder<O> {
-    return new Decoder<O>((json: any) => {
-      const result = this.decodeFn(json);
-      if (result.isOk()) {
-        return Result.ok(fn(result.value));
-      } else {
-        return Result.err((result as Result.Err<T>).issues);
-      }
-    });
+    return new Decoder<O>((json: any) => Result.mapOk(this.decodeFn(json), fn));
   }
 
   /**
@@ -207,11 +181,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
   flatMap<O>(fn: (value: T) => Decoder<O>): Decoder<O> {
     return new Decoder<O>((json: any) => {
       const result = this.decodeFn(json);
-      if (result.isOk()) {
-        return fn(result.value).decode(json);
-      } else {
-        return Result.err((result as Result.Err<T>).issues);
-      }
+      return result.ok ? fn(result.value).decode(json) : result;
     });
   }
 }

@@ -134,8 +134,8 @@ describe('mini: operations', () => {
   it('map transforms the decoded value', () => {
     const decoder = Mini.map(Mini.string(), iso => new Date(iso));
     const result = Mini.decode(decoder, '1985-10-26T01:21:00Z');
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
+    expect(result.ok).toBe(true);
+    if (result.ok) {
       expect(result.value).toBeInstanceOf(Date);
     }
   });

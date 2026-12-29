@@ -61,7 +61,7 @@ const result = userDecoder.decode({
   lastLogin: '1985-10-26T01:21:00Z'
 });
 
-if (result.isOk()) {
+if (result.ok) {
   const user: User = result.value;
   console.log(`Welcome back, ${user.name}!`);
 }
@@ -77,7 +77,7 @@ const result = userDecoder.decode({
   lastLogin: null
 });
 
-if (!result.isOk()) {
+if (!result.ok) {
   result.issues.forEach(issue => {
     console.log(`${JsonDecoder.formatIssuePath(issue.path)}: ${issue.message}`);
   });

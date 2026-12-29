@@ -4,8 +4,6 @@
 /** Runtime exports of `ts.data.json`. */
 export const MAIN_EXPORTS = [
   'Decoder',
-  'Err',
-  'Ok',
   'allOf',
   'array',
   'boolean',
@@ -17,9 +15,13 @@ export const MAIN_EXPORTS = [
   'err',
   'fail',
   'fallback',
+  'fold',
   'formatIssuePath',
+  'getOrElse',
   'lazy',
   'literal',
+  'mapErr',
+  'mapOk',
   'null',
   'nullValue',
   'nullable',
@@ -34,13 +36,12 @@ export const MAIN_EXPORTS = [
   'succeed',
   'tuple',
   'undefined',
-  'undefinedValue'
+  'undefinedValue',
+  'unwrap'
 ] as const;
 
 /** Runtime exports of `ts.data.json/mini`. */
 export const MINI_EXPORTS = [
-  'Err',
-  'Ok',
   'allOf',
   'array',
   'boolean',
@@ -55,10 +56,14 @@ export const MINI_EXPORTS = [
   'fail',
   'fallback',
   'flatMap',
+  'fold',
   'formatIssuePath',
+  'getOrElse',
   'lazy',
   'literal',
   'map',
+  'mapErr',
+  'mapOk',
   'nullValue',
   'nullable',
   'number',
@@ -73,7 +78,8 @@ export const MINI_EXPORTS = [
   'succeed',
   'toStandardSchema',
   'tuple',
-  'undefinedValue'
+  'undefinedValue',
+  'unwrap'
 ] as const;
 
 /** Names the main entry has and mini does not, on purpose. The value is the reason. */

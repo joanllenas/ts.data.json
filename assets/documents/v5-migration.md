@@ -16,6 +16,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [3. discriminatedUnion rejects an object or array tag](#3-discriminatedunion-rejects-an-object-or-array-tag)
   - [4. Issues have a code](#4-issues-have-a-code)
   - [5. objectStrict adds the unknown key to the path](#5-objectstrict-adds-the-unknown-key-to-the-path)
+  - [6. A Result is a plain object, not a class](#6-a-result-is-a-plain-object-not-a-class)
 
 ## Breaking Changes
 
@@ -114,7 +115,7 @@ JsonDecoder.err([JsonDecoder.customIssue('Expected a string', ['user', 'name'])]
 **If you log issues or send them to a client,** select the fields that you need. `received` holds the rejected value itself, so an issue can contain private data. `JSON.stringify` also throws if that value is circular or contains a BigInt.
 
 ```typescript
-if (!result.isOk()) {
+if (!result.ok) {
   const safeIssues = result.issues.map(({ code, message, path }) => ({ code, message, path }));
 }
 ```
@@ -130,3 +131,70 @@ JsonDecoder.objectStrict({ id: JsonDecoder.number() }).decode({ id: 1, extra: tr
 // v4: path: []
 // v5: path: ['extra']
 ```
+
+### 6. A Result is a plain object, not a class
+
+The `Ok` and `Err` classes no longer exist. `decode()` returns one of these two objects:
+
+```typescript
+{ ok: true, value: 'John' }
+{ ok: false, issues: [/* ... */] }
+```
+
+The methods are now a property and standalone functions. Both entry points export the functions:
+
+| v4                                 | v5                                  |
+| ---------------------------------- | ----------------------------------- |
+| `result.isOk()`                    | `result.ok`                         |
+| `result.map(fn)`                   | `mapOk(result, fn)`                 |
+| `new Ok(value)`, `new Err(issues)` | `ok(value)`, `err(issues)`          |
+| `result instanceof Ok`             | `result.ok`                         |
+| `result instanceof Err`            | `!result.ok`                        |
+| The type `Err<T>`                  | The type `Err`, without a parameter |
+
+The types `Ok<T>` and `Result<T>` keep their names. `Decoder.map()` does not change, only the `map()` method of a result does. In TypeScript, each use of the old API is a compile error.
+
+```typescript
+// v4
+const email = userDecoder.decode(json).map(user => user.email);
+if (email.isOk()) {
+  console.log(email.value);
+}
+
+// v5
+const email = JsonDecoder.mapOk(userDecoder.decode(json), user => user.email);
+if (email.ok) {
+  console.log(email.value);
+}
+```
+
+**If your tests use `instanceof` or `toBeInstanceOf`,** replace the test helpers. `ok` is part of the object, so one comparison is enough:
+
+```typescript
+import { expect } from 'vitest'; // or Jest
+import { ok, type DecodingIssue, type Result } from 'ts.data.json';
+
+// v4
+const expectOk = <T>(result: Result<T>, expected: T) => {
+  expect(result).toBeInstanceOf(Ok);
+  expect(result).toEqual(ok(expected));
+};
+const expectErr = <T>(result: Result<T>, issues: Partial<DecodingIssue>[]) => {
+  expect(result).toBeInstanceOf(Err);
+  expect((result as Err<T>).issues).toMatchObject(issues);
+};
+
+// v5
+const expectOk = <T>(result: Result<T>, expected: T) => {
+  expect(result).toEqual(ok(expected));
+};
+const expectErr = <T>(result: Result<T>, issues: Partial<DecodingIssue>[]) => {
+  expect(result).toMatchObject({ ok: false, issues });
+};
+```
+
+A test that compares a result with `{ value: ... }` or `{ issues: ... }` must add `ok`.
+
+**If your project does not use `strictNullChecks`,** TypeScript does not narrow the type in the `else` branch of `if (result.ok)`, or after `!result.ok`. Write `result.ok === false` to read `issues`. The option `strict` includes `strictNullChecks`.
+
+There are also four new functions: `mapErr`, `getOrElse`, `fold` and `unwrap`. See [Handling Results](basic-usage.md#handling-results).

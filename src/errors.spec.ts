@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as jd from './index';
-import { formatIssuePath, Ok } from './index';
+import { formatIssuePath } from './index';
 import {
   expectErrWithIssues,
   expectIssues,
@@ -225,9 +225,7 @@ describe('decoders that never fail', () => {
   });
 
   it('fallback() swallows the failure and returns the default', () => {
-    const result = jd.fallback(0, jd.number()).decode('not a number');
-    expect(result).toBeInstanceOf(Ok);
-    expect((result as Ok<number>).value).toBe(0);
+    expectOk(jd.fallback(0, jd.number()).decode('not a number'), 0);
   });
 });
 
@@ -320,9 +318,7 @@ describe('oneOf - primitive unions and nesting', () => {
 
   it('3. the first matching branch wins (sanity anchor)', () => {
     const decoder = jd.oneOf<string | number>([jd.string(), jd.number()]);
-    const result = decoder.decode(42);
-    expect(result).toBeInstanceOf(Ok);
-    expect((result as Ok<string | number>).value).toBe(42);
+    expectOk(decoder.decode(42), 42);
   });
 });
 
@@ -392,9 +388,7 @@ describe('allOf - complex combinations and nesting', () => {
       jd.object({ a: jd.object({ y: jd.number() }) })
     ]);
     // Ok: both branches succeed and their results deep-merge.
-    const ok = decoder.decode({ a: { x: 1, y: 2 } });
-    expect(ok).toBeInstanceOf(Ok);
-    expect((ok as Ok<unknown>).value).toEqual({ a: { x: 1, y: 2 } });
+    expectOk(decoder.decode({ a: { x: 1, y: 2 } }), { a: { x: 1, y: 2 } });
     // Err: the second branch fails on the merged value.
     expectErrWithIssues(decoder.decode({ a: { x: 1 } }), [
       { message: 'undefined is not a valid number', path: ['a', 'y'] }
@@ -469,9 +463,7 @@ describe('discriminatedUnion - complex combinations and nesting', () => {
   });
 
   it('6. decodes the matching variant successfully', () => {
-    const result = shape.decode({ kind: 'square', side: 4 });
-    expect(result).toBeInstanceOf(Ok);
-    expect((result as Ok<Circle | Square>).value).toEqual({
+    expectOk(shape.decode({ kind: 'square', side: 4 }), {
       kind: 'square',
       side: 4
     });

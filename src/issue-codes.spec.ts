@@ -176,7 +176,7 @@ const cases: Case[] = [
 ];
 
 const issuesOf = (result: J.Result<unknown>) =>
-  result.isOk() ? [] : result.issues;
+  result.ok ? [] : result.issues;
 
 describe('issue codes', () => {
   for (const { name, main, mini, input, issues } of cases) {

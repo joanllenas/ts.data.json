@@ -205,28 +205,48 @@ statusDecoder.decode('zxytwqgtyb'); // Ok({ value: 'unknown' })
 
 ## Handling Results
 
-The library uses a `Result` type to handle success and failure cases safely:
+`decode()` returns a `Result`, which is a plain object with one of two shapes:
+
+- `{ ok: true, value }` on success. The guides write it as `Ok({ value })`.
+- `{ ok: false, issues }` on failure. The guides write it as `Err({ issues })`.
+
+Check `ok` to know which one you have:
 
 ```typescript
-const myUserResult: JsonDecoder.Result<User> = userDecoder.decode(validUserJson);
-const uppercasedUserEmail: JsonDecoder.Result<string> = myUserResult
-  .map(user => {
-    return user.email;
-  })
-  .map(email => {
-    return email.toUpperCase();
-  });
-// isOk() is a type guard
-if (uppercasedUserEmail.isOk()) {
-  console.log(uppercasedUserEmail.value); // JOHN@EXAMPLE.COM
+const result: JsonDecoder.Result<User> = userDecoder.decode(validUserJson);
+if (result.ok) {
+  console.log(result.value.email); // john@example.com
+} else {
+  console.log(result.issues);
 }
+```
+
+These functions work with a result, and both entry points export them:
+
+| Function                          | Returns                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `mapOk(result, fn)`               | A result with the transformed value. A failed result does not change.      |
+| `mapErr(result, fn)`              | A result with the transformed issues. A successful result does not change. |
+| `getOrElse(result, defaultValue)` | The value, or `defaultValue` on failure.                                   |
+| `fold(result, onOk, onErr)`       | What `onOk` returns for the value, or what `onErr` returns for the issues. |
+| `unwrap(result)`                  | The value. Throws the same error as `parse()` on failure.                  |
+
+```typescript
+const uppercasedEmail = JsonDecoder.mapOk(result, user => user.email.toUpperCase());
+// Ok({ value: 'JOHN@EXAMPLE.COM' })
+
+const greeting = JsonDecoder.fold(
+  result,
+  user => `Hello, ${user.name}`,
+  issues => `The user is not valid: ${issues[0].message}`
+);
 ```
 
 When a decode fails, the `Err` result holds an `issues` array. Each entry contains a human-readable `message` and a `path` pointing to the failing field:
 
 ```typescript
 const result = userDecoder.decode({ id: 'bad', name: 42, email: 'john@example.com' });
-if (!result.isOk()) {
+if (!result.ok) {
   result.issues.forEach(issue => {
     const location = issue.path.length > 0 ? JsonDecoder.formatIssuePath(issue.path) : 'root';
     console.log(`${location}: ${issue.message}`);
@@ -249,7 +269,7 @@ An issue has these fields:
 Compare `code` in your program, not `message`:
 
 ```typescript
-if (!result.isOk()) {
+if (!result.ok) {
   const unknownKeys = result.issues.filter(issue => issue.code === 'unknown_key');
 }
 ```

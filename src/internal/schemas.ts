@@ -200,7 +200,7 @@ export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
       const allIssues: DecodingIssue[] = [];
       for (let i = 0; i < json.length; i++) {
         const result = decode(json[i]);
-        if (result.isOk()) {
+        if (result.ok) {
           arr.push(result.value);
         } else {
           appendIssues(allIssues, prependPath(result.issues, i));
@@ -236,7 +236,7 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
       const allIssues: DecodingIssue[] = [];
       for (let i = 0; i < json.length; i++) {
         const result = decoders[i](json[i]);
-        if (result.isOk()) {
+        if (result.ok) {
           arr.push(result.value);
         } else {
           appendIssues(allIssues, prependPath(result.issues, i));
@@ -261,7 +261,7 @@ export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
       for (let i = 0; i < fields.length; i++) {
         const field = fields[i];
         const r = field.decode(json[field.sourceKey]);
-        if (r.isOk()) {
+        if (r.ok) {
           result[field.key] = r.value;
         } else {
           appendIssues(allIssues, prependPath(r.issues, field.key));
@@ -301,7 +301,7 @@ export function objectStrictFn<T>(
       for (let i = 0; i < fields.length; i++) {
         const field = fields[i];
         const r = field.decode(json[field.sourceKey]);
-        if (r.isOk()) {
+        if (r.ok) {
           result[field.key] = r.value;
         } else {
           appendIssues(allIssues, prependPath(r.issues, field.key));
@@ -326,7 +326,7 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
       for (const key in json) {
         if (Object.prototype.hasOwnProperty.call(json, key)) {
           const result = decode(json[key]);
-          if (result.isOk()) {
+          if (result.ok) {
             obj[key] = result.value;
           } else {
             appendIssues(allIssues, prependPath(result.issues, key));
@@ -365,7 +365,7 @@ export function fallbackFn<T>(
 ): DecodeFn<T> {
   return (json: any) => {
     const result = decode(json);
-    return result.isOk() ? result : ok<T>(defaultValue);
+    return result.ok ? result : ok<T>(defaultValue);
   };
 }
 
@@ -380,7 +380,7 @@ export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
     const branches: ReadonlyArray<DecodingIssue>[] = [];
     for (let i = 0; i < decoders.length; i++) {
       const result = decoders[i](json);
-      if (result.isOk()) {
+      if (result.ok) {
         return result;
       }
       branches.push(result.issues);
@@ -455,7 +455,7 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
     const allIssues: DecodingIssue[] = [];
     for (let i = 0; i < decoders.length; i++) {
       const result = decoders[i](memberInput);
-      if (result.isOk()) {
+      if (result.ok) {
         merged = mergeResults(merged, result.value);
         if (isObj) {
           // `deepMerge` would copy the indexes of an array or a string as keys.

@@ -260,7 +260,7 @@ describe('entry point parity', () => {
       inputs.forEach(input => {
         const fromMain = mainDecoder.decode(input);
         const fromMini = M.decode(miniDecoder, input);
-        expect(fromMini.isOk()).toBe(fromMain.isOk());
+        expect(fromMini.ok).toBe(fromMain.ok);
         expect(fromMini).toEqual(fromMain);
       });
     });
@@ -279,8 +279,11 @@ describe('entry point parity', () => {
       'ok',
       'err',
       'customIssue',
-      'Ok',
-      'Err',
+      'mapOk',
+      'mapErr',
+      'getOrElse',
+      'fold',
+      'unwrap',
       'formatIssuePath',
       // Takes a thunk rather than a value, so it has its own case in mini.spec.ts.
       'lazy'

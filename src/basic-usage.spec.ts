@@ -294,20 +294,20 @@ describe('basic-usage -- handling results', () => {
     age: JsonDecoder.optional(JsonDecoder.number())
   });
 
-  it('chains map transformations on a successful result', () => {
+  it('mapOk transforms the value of a successful result', () => {
     const validUser = {
       id: 1,
       name: 'John Doe',
       email: 'john@example.com',
       age: 30
     };
-    const uppercasedEmail = userDecoder
-      .decode(validUser)
-      .map(user => user.email)
-      .map(email => email.toUpperCase());
+    const uppercasedEmail = JsonDecoder.mapOk(
+      userDecoder.decode(validUser),
+      user => user.email.toUpperCase()
+    );
 
-    expect(uppercasedEmail.isOk()).toBe(true);
-    if (uppercasedEmail.isOk()) {
+    expect(uppercasedEmail.ok).toBe(true);
+    if (uppercasedEmail.ok) {
       expect(uppercasedEmail.value).toBe('JOHN@EXAMPLE.COM');
     }
   });
@@ -319,8 +319,8 @@ describe('basic-usage -- handling results', () => {
       email: 'john@example.com'
     });
 
-    expect(result.isOk()).toBe(false);
-    if (!result.isOk()) {
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
       expectIssues(result.issues, [
         { message: '"bad" is not a valid number', path: ['id'] },
         { message: '42 is not a valid string', path: ['name'] }
@@ -328,12 +328,25 @@ describe('basic-usage -- handling results', () => {
     }
   });
 
-  it('map on an Err passes the issues through without calling the transform', () => {
-    const result = userDecoder
-      .decode({ id: 'bad', name: 'John', email: 'john@example.com' })
-      .map(user => user.email);
+  it('getOrElse, fold and unwrap read a result', () => {
+    const result = userDecoder.decode({
+      id: 'bad',
+      name: 'John',
+      email: 'john@example.com'
+    });
+    const guest: User = { id: 0, name: 'Guest', email: '' };
 
-    expect(result.isOk()).toBe(false);
+    expect(JsonDecoder.getOrElse(result, guest)).toBe(guest);
+    expect(
+      JsonDecoder.fold(
+        result,
+        user => `Hello, ${user.name}`,
+        issues => `The user is not valid: ${issues[0].message}`
+      )
+    ).toBe('The user is not valid: "bad" is not a valid number');
+    expect(() => JsonDecoder.unwrap(result)).toThrow(
+      'id: "bad" is not a valid number'
+    );
   });
 });
 
@@ -356,8 +369,8 @@ describe('basic-usage -- type inference', () => {
       name: 'Alice',
       email: 'alice@example.com'
     });
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
+    expect(result.ok).toBe(true);
+    if (result.ok) {
       const user: InferredUser = result.value;
       expect(user).toEqual({
         id: 1,

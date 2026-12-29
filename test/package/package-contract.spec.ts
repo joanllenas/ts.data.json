@@ -76,9 +76,9 @@ describe('published package contract', () => {
     const esmMini = await import(
       resolve(root, pkg.exports['./mini'].import.default)
     );
-    expect(esm.string().decode('x').isOk()).toBe(true);
-    expect(cjs.string().decode('x').isOk()).toBe(true);
-    expect(esmMini.decode(esmMini.string(), 'x').isOk()).toBe(true);
+    expect(esm.string().decode('x').ok).toBe(true);
+    expect(cjs.string().decode('x').ok).toBe(true);
+    expect(esmMini.decode(esmMini.string(), 'x').ok).toBe(true);
   });
 
   it('keeps the deprecation tags on the aliases removed in 5.0.0', () => {

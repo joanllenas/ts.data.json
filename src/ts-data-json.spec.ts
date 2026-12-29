@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Decoder, Err, err, FromDecoder, Ok, ok, Result } from './index';
+import { Decoder, err, FromDecoder, ok, Result, unwrap } from './index';
 import { primitiveError } from './utils/errors';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 import {
@@ -16,7 +16,7 @@ const expectStandardOkWithValue = <a>(
   result: StandardSchemaV1.Result<a> | Promise<StandardSchemaV1.Result<a>>,
   expectedValue: a
 ) => expect(result).toEqual({ value: expectedValue });
-const expectErr = <a>(result: Result<a>) => expect(result).toBeInstanceOf(Err);
+const expectErr = <a>(result: Result<a>) => expect(result.ok).toBe(false);
 const expectStandardErrWithIssues = <a>(
   result: StandardSchemaV1.Result<a>,
   expectedIssues: ReadonlyArray<StandardSchemaV1.Issue>
@@ -707,7 +707,7 @@ describe('json-decoder', () => {
         extra: true
       };
       const res = userDecoder.decode(user);
-      expect(res).toBeInstanceOf(Ok);
+      expect(res.ok).toBe(true);
       expect(res).not.toHaveProperty('value.extra');
       expectOk(userDecoder.decode(user), {
         firstname: 'John',
@@ -1340,15 +1340,15 @@ describe('json-decoder', () => {
     });
 
     it('should work', () => {
-      expect(decodeSession.decode(session_json)).toBeInstanceOf(Ok);
+      expect(decodeSession.decode(session_json).ok).toBe(true);
     });
 
     it('should work', () => {
-      expect(decodeSession.decode(session_json2)).toBeInstanceOf(Ok);
+      expect(decodeSession.decode(session_json2).ok).toBe(true);
     });
 
     it('should not work', () => {
-      expect(decodeSession.decode(session_json_invalid)).toBeInstanceOf(Err);
+      expectErr(decodeSession.decode(session_json_invalid));
     });
   });
 
@@ -1404,8 +1404,7 @@ describe('json-decoder', () => {
           stringDate => new Date(stringDate)
         );
         expect(
-          (stringToDateDecoder.decode('2018-12-21T18:22:25.490Z') as Ok<Date>)
-            .value
+          unwrap(stringToDateDecoder.decode('2018-12-21T18:22:25.490Z'))
         ).toBeInstanceOf(Date);
       });
       it('should keep transforming based on the previous transformation value', () => {

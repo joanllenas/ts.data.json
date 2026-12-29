@@ -186,9 +186,9 @@ describe('advanced-usage -- union types and type discrimination', () => {
       { type: 'rectangle', width: 10, height: 20 }
     ];
 
-    const result = JsonDecoder.array(shapeDecoder)
-      .decode(shapes)
-      .map(decodedShapes =>
+    const result = JsonDecoder.mapOk(
+      JsonDecoder.array(shapeDecoder).decode(shapes),
+      decodedShapes =>
         decodedShapes.map(shape => {
           if (shape.type === 'circle') {
             return `Circle area: ${Math.PI * shape.radius ** 2}`;
@@ -196,7 +196,7 @@ describe('advanced-usage -- union types and type discrimination', () => {
             return `Rectangle area: ${shape.width * shape.height}`;
           }
         })
-      );
+    );
 
     expectOk(result, ['Circle area: 78.53981633974483', 'Rectangle area: 200']);
   });

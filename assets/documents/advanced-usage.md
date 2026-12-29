@@ -26,8 +26,8 @@ const myStringDecoder: JsonDecoder.Decoder<string> = new JsonDecoder.Decoder((js
   }
 });
 
-console.log(myStringDecoder.decode('Hello!')); // Ok({ value: 'Hello!' })
-console.log(myStringDecoder.decode(123)); // Err({ issues: [{ message: 'Expected a string', path: [] }] })
+console.log(myStringDecoder.decode('Hello!')); // { ok: true, value: 'Hello!' }
+console.log(myStringDecoder.decode(123)); // { ok: false, issues: [{ code: 'custom', message: 'Expected a string', path: [] }] }
 ```
 
 ### Email Decoder
@@ -95,7 +95,10 @@ const tree = {
   ]
 };
 
-treeDecoder.decode(tree).map(node => console.log(JSON.stringify(node, null, 2))); // Ok(...)
+const result = treeDecoder.decode(tree);
+if (result.ok) {
+  console.log(JSON.stringify(result.value, null, 2));
+}
 
 const badTree = { ...tree, children: [...tree.children, { value: 12 }] };
 treeDecoder.decode(badTree);
@@ -145,18 +148,14 @@ const shapes = [
   { type: 'rectangle', width: 10, height: 20 }
 ];
 
-console.log(
-  JsonDecoder.array(shapeDecoder)
-    .decode(shapes)
-    .map(decodedShapes =>
-      decodedShapes.map(shape => {
-        if (shape.type === 'circle') {
-          return `Circle area: ${Math.PI * shape.radius ** 2}`;
-        } else {
-          return `Rectangle area: ${shape.width * shape.height}`;
-        }
-      })
-    )
+JsonDecoder.mapOk(JsonDecoder.array(shapeDecoder).decode(shapes), decodedShapes =>
+  decodedShapes.map(shape => {
+    if (shape.type === 'circle') {
+      return `Circle area: ${Math.PI * shape.radius ** 2}`;
+    } else {
+      return `Rectangle area: ${shape.width * shape.height}`;
+    }
+  })
 ); // Ok({ value: ["Circle area: 78.53981633974483", "Rectangle area: 200"] })
 
 // A wrong field reports only the matching variant's failure:
@@ -266,9 +265,10 @@ const users = {
   user2: { id: 2, name: 'Jane' }
 };
 
-userMapDecoder.decode(users).map(userMap => {
-  console.log(userMap['user1']); // { id: 1, name: "John" }
-});
+const result = userMapDecoder.decode(users);
+if (result.ok) {
+  console.log(result.value['user1']); // { id: 1, name: "John" }
+}
 ```
 
 ## Best Practices for Complex Applications

@@ -45,10 +45,15 @@ export { fallback } from './schemas/fallback';
 // Results
 export {
   customIssue,
-  Err,
   err,
-  Ok,
+  fold,
+  getOrElse,
+  mapErr,
+  mapOk,
   ok,
+  unwrap,
+  type Err,
+  type Ok,
   type Result,
   type DecodingIssue,
   type DecodingIssueCode

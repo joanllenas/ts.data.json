@@ -47,7 +47,7 @@ const userDecoder = JsonDecoder.object({
 type User = JsonDecoder.FromDecoder<typeof userDecoder>;
 const user: User = userDecoder.parse({ id: 1, name: 'a' });
 const mini = Mini.decode(Mini.object({ id: Mini.number() }), { id: 2 });
-console.log(user, mini.isOk());
+console.log(user, mini.ok && mini.value.id);
 `;
 
   for (const { label, type, entry } of [

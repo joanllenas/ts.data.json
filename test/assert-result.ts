@@ -1,13 +1,12 @@
 // Shared assertions for the specs in `src/`.
 import { expect } from 'vitest';
-import { Err, Ok, ok, type DecodingIssue, type Result } from '../src/index';
+import { ok, type DecodingIssue, type Result } from '../src/index';
 
 /** `message` and `path` are required. Any other field is checked only when the expectation names it. */
 export type ExpectedIssue = Pick<DecodingIssue, 'message' | 'path'> &
   Partial<DecodingIssue>;
 
 export const expectOk = <T>(result: Result<T>, expectedValue: T): void => {
-  expect(result).toBeInstanceOf(Ok);
   expect(result).toEqual(ok(expectedValue));
 };
 
@@ -24,6 +23,6 @@ export const expectErrWithIssues = <T>(
   result: Result<T>,
   expectedIssues: ReadonlyArray<ExpectedIssue>
 ): void => {
-  expect(result).toBeInstanceOf(Err);
-  expectIssues((result as Err<T>).issues, expectedIssues);
+  // Compares the complete result, so an unexpected success shows its value in the failure message.
+  expect(result).toMatchObject({ ok: false, issues: expectedIssues });
 };

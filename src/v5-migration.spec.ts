@@ -20,7 +20,7 @@ describe('v5-migration -- decode() no longer throws on unusual input', () => {
 describe('v5-migration -- rejected values are rendered differently', () => {
   const renderedValueOf = (value: unknown) => {
     const result = JsonDecoder.boolean().decode(value);
-    return result.isOk()
+    return result.ok
       ? undefined
       : result.issues[0].message.replace(' is not a valid boolean', '');
   };
@@ -60,7 +60,7 @@ describe('v5-migration -- discriminatedUnion rejects an object or array tag', ()
 describe('v5-migration -- issues have a code', () => {
   it('reports code, expected and received', () => {
     const result = JsonDecoder.string().decode(5);
-    expect(result.isOk() ? [] : result.issues).toStrictEqual([
+    expect(result.ok ? [] : result.issues).toStrictEqual([
       {
         code: 'invalid_type',
         message: '5 is not a valid string',
@@ -84,7 +84,7 @@ describe('v5-migration -- issues have a code', () => {
 
   it('selected fields can be serialized when received cannot', () => {
     const result = JsonDecoder.string().decode(10n);
-    const issues = result.isOk() ? [] : result.issues;
+    const issues = result.ok ? [] : result.issues;
     expect(() => JSON.stringify(issues)).toThrow(TypeError);
     const safeIssues = issues.map(({ code, message, path }) => ({
       code,
@@ -105,5 +105,60 @@ describe('v5-migration -- objectStrict adds the unknown key to the path', () => 
         path: ['extra']
       }
     ]);
+  });
+});
+
+describe('v5-migration -- a Result is a plain object, not a class', () => {
+  const { err, mapOk, ok } = JsonDecoder;
+  const userDecoder = JsonDecoder.object({ email: JsonDecoder.string() });
+
+  it('decode() returns a plain object with ok', () => {
+    expect(userDecoder.decode({ email: 'a@b.c' })).toStrictEqual({
+      ok: true,
+      value: { email: 'a@b.c' }
+    });
+    expect(userDecoder.decode({ email: 1 })).toStrictEqual({
+      ok: false,
+      issues: [
+        {
+          code: 'invalid_type',
+          message: '1 is not a valid string',
+          path: ['email'],
+          expected: 'string',
+          received: 1
+        }
+      ]
+    });
+  });
+
+  it('mapOk() replaces the map() method of a result', () => {
+    const email = mapOk(
+      userDecoder.decode({ email: 'a@b.c' }),
+      user => user.email
+    );
+    expect(email).toEqual(ok('a@b.c'));
+  });
+
+  // The v5 helpers of the guide, unchanged.
+  const expectOk = <T>(result: JsonDecoder.Result<T>, expected: T) => {
+    expect(result).toEqual(ok(expected));
+  };
+  const expectErr = <T>(
+    result: JsonDecoder.Result<T>,
+    issues: Partial<JsonDecoder.DecodingIssue>[]
+  ) => {
+    expect(result).toMatchObject({ ok: false, issues });
+  };
+
+  it('the test helpers accept the expected result', () => {
+    expectOk(JsonDecoder.string().decode('a'), 'a');
+    expectErr(JsonDecoder.string().decode(1), [{ code: 'invalid_type' }]);
+  });
+
+  it('the test helpers reject the other case', () => {
+    const failed = err<undefined>([JsonDecoder.customIssue('Wrong')]);
+    expect(() => expectOk(failed, undefined)).toThrow();
+    expect(() => expectErr(ok(undefined), [])).toThrow();
+    expect(() => expectErr(failed, [])).toThrow();
   });
 });

@@ -109,3 +109,42 @@ export const miniFromKeyInfers: Exact<
   M.FromDecoder<typeof miniFromKey>,
   { firstName: string }
 > = true;
+
+// --- Result -----------------------------------------------------------------
+
+// `ok` narrows a result in both branches.
+export const readResult = (
+  result: J.Result<number>
+): number | ReadonlyArray<J.DecodingIssue> =>
+  result.ok ? result.value : result.issues;
+
+// The two entry points share one Result type.
+export const sameResult: Exact<J.Result<number>, M.Result<number>> = true;
+
+export const numberResult = J.number().decode(1);
+
+export const mappedResult = J.mapOk(numberResult, value => String(value));
+export const mapOkInfers: Exact<typeof mappedResult, J.Result<string>> = true;
+
+// An Err has no type parameter, so it fits a result of any type.
+export const convertError = (
+  result: J.Result<number>
+): J.Result<{ id: number }> =>
+  result.ok ? J.ok({ id: result.value }) : result;
+
+export const numberOrDefault = J.getOrElse(numberResult, 0);
+export const getOrElseInfers: Exact<typeof numberOrDefault, number> = true;
+
+export const numberOrNull = J.getOrElse(numberResult, null);
+export const getOrElseAcceptsNull: Exact<typeof numberOrNull, number | null> =
+  true;
+
+// @ts-expect-error the default value must have the type of the result
+export const wrongDefault = J.getOrElse(numberResult, 'none');
+
+export const foldedResult = J.fold(
+  numberResult,
+  value => value > 0,
+  () => false
+);
+export const foldInfers: Exact<typeof foldedResult, boolean> = true;

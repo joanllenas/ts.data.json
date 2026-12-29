@@ -16,12 +16,8 @@
  * @category Mini entry point
  */
 
-import { ok, err, type Result } from './utils/result';
-import {
-  formatIssues,
-  standardSchemaProps,
-  type DecodeFn
-} from './internal/runtime';
+import { mapOk, unwrap, type Result } from './utils/result';
+import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
   OutputOf,
   OutputsOf,
@@ -59,7 +55,18 @@ import {
 } from './internal/schemas';
 
 /** @category Results */
-export { Ok, Err, ok, err, type Result } from './utils/result';
+export {
+  ok,
+  err,
+  mapOk,
+  mapErr,
+  getOrElse,
+  fold,
+  unwrap,
+  type Ok,
+  type Err,
+  type Result
+} from './utils/result';
 
 /** @category Error Handling */
 export {
@@ -416,11 +423,7 @@ export function decode<T>(decoder: Decoder<T>, json: unknown): Result<T> {
  * @throws {Error} An Error whose message describes the failure and whose `cause` holds the structured `DecodingIssue[]`.
  */
 export function parse<T>(decoder: Decoder<T>, json: unknown): T {
-  const result = decoder(json);
-  if (result.isOk()) {
-    return result.value;
-  }
-  throw new Error(formatIssues(result.issues), { cause: result.issues });
+  return unwrap(decoder(json));
 }
 
 /**
@@ -432,14 +435,8 @@ export function decodePromise<T>(
   decoder: Decoder<T>,
   json: unknown
 ): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const result = decoder(json);
-    if (result.isOk()) {
-      resolve(result.value);
-    } else {
-      reject(new Error(formatIssues(result.issues), { cause: result.issues }));
-    }
-  });
+  // An exception in the executor rejects the promise.
+  return new Promise(resolve => resolve(unwrap(decoder(json))));
 }
 
 /**
@@ -456,10 +453,7 @@ export function map<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => O
 ): Decoder<O> {
-  return (json: any) => {
-    const result = decoder(json);
-    return result.isOk() ? ok(fn(result.value)) : err<O>(result.issues);
-  };
+  return (json: any) => mapOk(decoder(json), fn);
 }
 
 /**
@@ -480,7 +474,7 @@ export function flatMap<T, O>(
 ): Decoder<O> {
   return (json: any) => {
     const result = decoder(json);
-    return result.isOk() ? fn(result.value)(json) : err<O>(result.issues);
+    return result.ok ? fn(result.value)(json) : result;
   };
 }
 

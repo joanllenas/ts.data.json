@@ -5,6 +5,8 @@
  * @category Main entry point
  */
 
+import { formatIssues } from '../internal/runtime';
+
 /**
  * Identifies the kind of failure. The values are stable, so code can compare them.
  *
@@ -83,145 +85,162 @@ export function customIssue(
 }
 
 /**
- * A type-safe way to handle success and error cases.
- * The Result type is used throughout the library to handle decoding results.
- *
- * @typeParam T - The type of the successful value
- */
-export class Ok<T> {
-  /**
-   * Creates a new Ok instance containing a successful value.
-   * @param value - The successful value
-   */
-  constructor(readonly value: T) {}
-
-  /**
-   * Transforms the successful value using the provided function.
-   * If this is an Ok, applies the function to the value and wraps the result in a new Ok.
-   *
-   * @typeParam O - The type of the transformed value
-   * @param fn - The function to transform the value
-   * @returns A new Result containing the transformed value
-   *
-   * @example
-   * ```typescript
-   * const result: Result<number> = ok(5);
-   * const doubled: Result<number> = result.map(x => x * 2);
-   * // doubled = Ok(10)
-   * ```
-   */
-  map<O>(fn: (value: T) => O): Result<O> {
-    return ok(fn(this.value));
-  }
-
-  /**
-   * Type guard to check if this Result is an Ok.
-   * Always returns true for Ok instances.
-   *
-   * @returns true for Ok instances
-   *
-   * @example
-   * ```typescript
-   * const result: Result<number> = ok(5);
-   * if (result.isOk()) {
-   *   // TypeScript knows result.value exists here
-   *   console.log(result.value);
-   * }
-   * ```
-   */
-  isOk(): this is Ok<T> {
-    return true;
-  }
-}
-
-/**
- * Represents a failed operation with one or more structured issues.
- *
- * @typeParam T - The type that would have been returned if successful
- */
-export class Err<T> {
-  /**
-   * Creates a new Err instance from structured decoding issues.
-   * @param issues - The list of issues describing what went wrong and where.
-   */
-  constructor(readonly issues: ReadonlyArray<DecodingIssue>) {}
-
-  /**
-   * Returns a new Err with the same issues but a different type parameter.
-   * Since this represents an error, the transform function is never called.
-   *
-   * @typeParam O - The new type parameter
-   * @param _fn - The function that would have transformed the value (ignored)
-   * @returns A new Err with the same issues
-   *
-   * @example
-   * ```typescript
-   * const result: Result<number> = err([customIssue('Invalid input')]);
-   * const mapped: Result<string> = result.map(x => x.toString());
-   * // mapped = Err([{ code: 'custom', message: 'Invalid input', path: [] }])
-   * ```
-   */
-  map<O>(_fn: (value: T) => O): Result<O> {
-    return new Err<O>(this.issues);
-  }
-
-  /**
-   * Type guard to check if this Result is an Ok.
-   * Always returns false for Err instances.
-   *
-   * @returns false for Err instances
-   *
-   * @example
-   * ```typescript
-   * const result: Result<number> = err([customIssue('Invalid input')]);
-   * if (!result.isOk()) {
-   *   // TypeScript knows result.issues exists here
-   *   console.log(result.issues);
-   * }
-   * ```
-   */
-  isOk(): this is Ok<T> {
-    return false;
-  }
-}
-
-/**
- * A union type representing either a successful value (Ok) or an error (Err).
- * This is used throughout the library to handle operations that might fail.
- *
- * @typeParam T - The type of the successful value
- */
-export type Result<T> = Ok<T> | Err<T>;
-
-/**
- * Creates a new Ok instance representing a successful value.
+ * A successful result.
  *
  * @typeParam T - The type of the value
- * @param value - The successful value to wrap
- * @returns A Result containing the successful value
+ */
+export interface Ok<T> {
+  readonly ok: true;
+  readonly value: T;
+}
+
+/**
+ * A failed result, with one or more issues.
+ */
+export interface Err {
+  readonly ok: false;
+  readonly issues: ReadonlyArray<DecodingIssue>;
+}
+
+/**
+ * What a decoder returns: an {@link Ok} or an {@link Err}. It is a plain object, and `ok` tells them apart.
+ *
+ * @typeParam T - The type of the successful value
+ *
+ * @example
+ * ```typescript
+ * const result: Result<number> = JsonDecoder.number().decode(json);
+ * if (result.ok) {
+ *   console.log(result.value);
+ * } else {
+ *   console.log(result.issues);
+ * }
+ * ```
+ */
+export type Result<T> = Ok<T> | Err;
+
+/**
+ * Creates a successful result.
+ *
+ * @typeParam T - The type of the value
+ * @param value - The successful value
  *
  * @example
  * ```typescript
  * const result = JsonDecoder.ok(42);
- * // result = Ok(42)
+ * // result is { ok: true, value: 42 }
  * ```
  */
 export function ok<T>(value: T): Result<T> {
-  return new Ok(value);
+  return { ok: true, value };
 }
 
 /**
- * Creates a new Err instance representing a failed operation.
+ * Creates a failed result.
  *
- * @typeParam T - The type that would have been returned if successful
+ * @typeParam T - The type that the value would have on success
  * @param issues - One or more structured issues describing what went wrong and where.
  *
  * @example
  * ```typescript
  * const result = JsonDecoder.err<number>([JsonDecoder.customIssue('Invalid number', ['age'])]);
- * // result.issues is [{ code: 'custom', message: 'Invalid number', path: ['age'] }]
+ * // result is { ok: false, issues: [{ code: 'custom', message: 'Invalid number', path: ['age'] }] }
  * ```
  */
 export function err<T>(issues: ReadonlyArray<DecodingIssue>): Result<T> {
-  return new Err<T>(issues);
+  return { ok: false, issues };
+}
+
+/**
+ * Transforms the value of a successful result. Returns a failed result unchanged.
+ *
+ * @param result - The result to transform.
+ * @param fn - Receives the value and returns the new one.
+ *
+ * @example
+ * ```typescript
+ * mapOk(ok(5), n => n * 2); // { ok: true, value: 10 }
+ * ```
+ */
+export function mapOk<T, O>(result: Result<T>, fn: (value: T) => O): Result<O> {
+  return result.ok ? ok(fn(result.value)) : result;
+}
+
+/**
+ * Transforms the issues of a failed result. Returns a successful result unchanged.
+ *
+ * @param result - The result to transform.
+ * @param fn - Receives the issues and returns the new list.
+ *
+ * @example
+ * ```typescript
+ * // Add the location of the value in a larger document
+ * mapErr(result, issues =>
+ *   issues.map(issue => ({ ...issue, path: ['body', ...issue.path] }))
+ * );
+ * ```
+ */
+export function mapErr<T>(
+  result: Result<T>,
+  fn: (issues: ReadonlyArray<DecodingIssue>) => ReadonlyArray<DecodingIssue>
+): Result<T> {
+  return result.ok ? result : err(fn(result.issues));
+}
+
+/**
+ * Returns the value of a successful result, or `defaultValue` for a failed one.
+ *
+ * @param result - The result to read.
+ * @param defaultValue - Returned when the result is an {@link Err}.
+ *
+ * @example
+ * ```typescript
+ * getOrElse(JsonDecoder.number().decode('x'), 0); // 0
+ * ```
+ */
+export function getOrElse<T>(result: Result<T>, defaultValue: T): T {
+  return result.ok ? result.value : defaultValue;
+}
+
+/**
+ * Converts both cases of a result to one type.
+ *
+ * @param result - The result to convert.
+ * @param onOk - Called with the value of a successful result.
+ * @param onErr - Called with the issues of a failed result.
+ *
+ * @example
+ * ```typescript
+ * const text = fold(
+ *   JsonDecoder.number().decode(json),
+ *   value => `Received ${value}`,
+ *   issues => `Failed with ${issues.length} issues`
+ * );
+ * ```
+ */
+export function fold<T, O>(
+  result: Result<T>,
+  onOk: (value: T) => O,
+  onErr: (issues: ReadonlyArray<DecodingIssue>) => O
+): O {
+  return result.ok ? onOk(result.value) : onErr(result.issues);
+}
+
+/**
+ * Returns the value of a successful result, or throws the same error as `parse()` for a failed one.
+ *
+ * @param result - The result to read.
+ * @throws {Error} An Error whose message describes the failure and whose `cause` holds the structured `DecodingIssue[]`.
+ *
+ * @example
+ * ```typescript
+ * unwrap(JsonDecoder.string().decode('hello')); // 'hello'
+ * unwrap(JsonDecoder.string().decode(123)); // throws Error('123 is not a valid string')
+ * ```
+ */
+export function unwrap<T>(result: Result<T>): T {
+  if (result.ok) {
+    return result.value;
+  }
+  throw new Error(formatIssues(result.issues), { cause: result.issues });
 }

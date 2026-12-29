@@ -72,7 +72,7 @@ export function standardSchemaProps<T>(
     vendor: 'ts.data.json',
     validate: (value: unknown): StandardSchemaV1.Result<T> => {
       const result = decode(value);
-      if (result.isOk()) {
+      if (result.ok) {
         return { value: result.value };
       }
       return {
