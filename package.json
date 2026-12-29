@@ -5,25 +5,25 @@
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
-  "types": "./dist/types/src/index.d.ts",
+  "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
       "import": {
-        "types": "./dist/types/src/index.d.ts",
+        "types": "./dist/types/index.d.ts",
         "default": "./dist/index.js"
       },
       "require": {
-        "types": "./dist/types-cjs/src/index.d.cts",
+        "types": "./dist/types-cjs/index.d.cts",
         "default": "./dist/index.cjs"
       }
     },
     "./mini": {
       "import": {
-        "types": "./dist/types/src/mini.d.ts",
+        "types": "./dist/types/mini.d.ts",
         "default": "./dist/mini.js"
       },
       "require": {
-        "types": "./dist/types-cjs/src/mini.d.cts",
+        "types": "./dist/types-cjs/mini.d.cts",
         "default": "./dist/mini.cjs"
       }
     },

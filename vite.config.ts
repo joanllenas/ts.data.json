@@ -24,8 +24,8 @@ export default defineConfig({
   plugins: [
     dts({
       // A `.d.ts` in a `"type": "module"` package is read as ESM, so `require` needs `.d.cts`.
-      // package.json points to `dist/types/src/`. Without `entryRoot`, the plugin removes `src/`.
-      entryRoot: '.',
+      // package.json points to `dist/types/index.d.ts`, so the output path must not contain `src/`.
+      entryRoot: 'src',
       outDirs: [
         'dist/types',
         { dir: 'dist/types-cjs', moduleFormat: 'cjs' }
