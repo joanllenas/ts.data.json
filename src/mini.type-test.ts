@@ -242,6 +242,33 @@ export const classOneOfExplicitHolds: Exact<
   string | number
 > = true;
 
+// --- literals: infers the union of its values --------------------------------
+
+export const classLiterals = J.literals(['dark', 1, null]);
+export const classLiteralsInfers: Exact<
+  J.FromDecoder<typeof classLiterals>,
+  'dark' | 1 | null
+> = true;
+export const miniLiterals = M.literals(['dark', 'light']);
+export const miniLiteralsInfers: Exact<
+  M.FromDecoder<typeof miniLiterals>,
+  Mode
+> = true;
+
+const MODES = ['dark', 'light'] as const;
+export const classLiteralsOfConst = J.literals(MODES);
+export const classLiteralsOfConstInfers: Exact<
+  J.FromDecoder<typeof classLiteralsOfConst>,
+  Mode
+> = true;
+export const miniLiteralsOfConst: M.Decoder<Mode> = M.literals(MODES);
+
+export const classLiteralsExplicit = J.literals<Mode>(['dark', 'light']);
+// @ts-expect-error a value is not a member of the union
+export const classLiteralsWrong = J.literals<Mode>(['dark', 'blue']);
+// @ts-expect-error an object is compared by reference, so it can never match
+export const classLiteralsOfObjects = J.literals([{ a: 1 }]);
+
 // --- enumeration: infers the enum type from its argument ---------------------
 
 enum Color {
@@ -544,6 +571,27 @@ export const classFallbackInfers: Exact<
   J.FromDecoder<typeof classFallback>,
   number | null
 > = true;
+export const classFallbackFunction = J.fallback(J.array(J.string()), issues => {
+  const count: number = issues.length;
+  return count > 1 ? ['many'] : [];
+});
+export const classFallbackFunctionInfers: Exact<
+  J.FromDecoder<typeof classFallbackFunction>,
+  string[]
+> = true;
+export const miniFallbackFunction = M.fallback(M.array(M.string()), issues =>
+  issues.map(issue => issue.message)
+);
+export const miniFallbackFunctionInfers: Exact<
+  M.FromDecoder<typeof miniFallbackFunction>,
+  string[]
+> = true;
+export const classFallbackGeneric = <T>(
+  item: J.Decoder<T>,
+  value: T
+): J.Decoder<T> => J.fallback(item, value);
+// @ts-expect-error the function returns another type
+export const classFallbackWrong = J.fallback<number>(J.number(), () => 'x');
 // @ts-expect-error the v4 order of the arguments
 export const classFallbackV4 = J.fallback(0, J.number());
 // @ts-expect-error the v4 order of the arguments

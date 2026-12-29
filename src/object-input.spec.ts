@@ -150,7 +150,7 @@ describe('object decoders read own keys only', () => {
       M.object({ name: M.string() })
     )) {
       expectErrWithIssues(decode(inherited), [
-        { message: 'undefined is not a valid string', path: ['name'] }
+        { message: 'missing key, expected string', path: ['name'] }
       ]);
     }
   });
@@ -182,10 +182,7 @@ describe('object decoders read own keys only', () => {
       M.discriminatedUnion('kind', { a: M.object({}) })
     )) {
       expectErrWithIssues(decode(inherited), [
-        {
-          message: '"kind" must be one of "a", but got undefined',
-          path: ['kind']
-        }
+        { message: 'missing key, expected "a"', path: ['kind'] }
       ]);
     }
   });

@@ -38,6 +38,7 @@ import {
   unknownFn,
   failFn,
   literalFn,
+  literalsFn,
   enumerationFn,
   emptyObjectFn,
   arrayFn,
@@ -197,6 +198,24 @@ export const fail: {
 export const literal: <const T>(value: T) => Decoder<T> = literalFn;
 
 /**
+ * Decoder that accepts any value of a list, for a union of literal types.
+ *
+ * Prefer it over {@link oneOf} with a {@link literal} for each value, because its message names all the accepted values once.
+ * For a TypeScript `enum`, use {@link enumeration}.
+ *
+ * @category Utils
+ * @function
+ *
+ * @example
+ * ```ts
+ * literals(['error', 'warning']); // Decoder<'error' | 'warning'>
+ * ```
+ */
+export const literals: <const T extends string | number | boolean | null>(
+  values: ReadonlyArray<T>
+) => Decoder<T> = literalsFn;
+
+/**
  * Decoder for `enum` values.
  *
  * Accepts the values of the enum, not its member names.
@@ -269,11 +288,16 @@ export const nullable: <T>(decoder: Decoder<T>) => Decoder<T | null> =
 /**
  * Decoder that falls back to `defaultValue` when `decoder` fails.
  *
+ * `defaultValue` can also be a function that receives the issues and returns the value.
+ * Use a function to log the issues, or to create a new array or object for each failure.
+ *
  * @category Utils
  * @function
  */
-export const fallback: <T>(decoder: Decoder<T>, defaultValue: T) => Decoder<T> =
-  fallbackFn;
+export const fallback: <T>(
+  decoder: Decoder<T>,
+  defaultValue: T | ((issues: ReadonlyArray<DecodingIssue>) => T)
+) => Decoder<T> = fallbackFn;
 
 /**
  * Decoder for recursive structures, resolving `mkDecoder` lazily.
@@ -391,6 +415,11 @@ export function allOf<T extends readonly Decoder<unknown>[]>(
  * The output type is inferred as the union of the alternatives.
  * Pass an explicit type argument when you want to state the target type instead.
  *
+ * When all alternatives fail, it returns one issue with the code `no_match`. Its `alternatives` property has the failures.
+ *
+ * Do not use it for a recursive type if two or more alternatives contain the recursive field, because the time doubles with each level of the input.
+ * Use {@link discriminatedUnion} instead.
+ *
  * @category Utils
  *
  * @example
@@ -432,7 +461,7 @@ export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
 /**
  * Runs a decoder and returns a {@link Result}.
  *
- * Does not throw on invalid input. An exception from a {@link map} or {@link flatMap} callback, or from a getter in the input, reaches the caller.
+ * Does not throw on invalid input. An exception from a {@link map}, {@link flatMap} or {@link fallback} callback, or from a getter in the input, reaches the caller.
  * So does the `RangeError` of a {@link lazy} or {@link allOf} decoder when the input is circular or nested too deeply.
  *
  * @category Entry Point

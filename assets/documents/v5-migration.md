@@ -54,6 +54,8 @@ TypeScript does not report these changes. Look for them before you upgrade.
 | You use `Object.keys`, `in` or a spread with a decoded object that has optional fields     | An absent key is now absent from the result                                                | [13]          |
 | You use `succeed()` after `map()`                                                          | `constant(value)` returns the changed value, not the original input                        | [15]          |
 | You log issues or send them to a client                                                    | An issue now contains the rejected value                                                   | [4]           |
+| Your code reads the issues of a `oneOf()`                                                  | It reports one issue, and the others are in its `alternatives` property                    | [4]           |
+| The default value of a `fallback()` is a function                                          | The function is called, and the result is what it returns                                  | [16]          |
 | Your tests compare complete results or issues                                              | Both have new fields                                                                       | [4], [6]      |
 | Your code compares messages or `error.name`, or uses the path of an `objectStrict()` issue | These values changed                                                                       | [2], [5], [7] |
 
@@ -144,6 +146,16 @@ The text of `message` changes for some inputs. This affects you only if you comp
 
 The 100-character limit applies to each rendered value, not to the complete message.
 
+These messages have a new text:
+
+| Failure                         | v4                                  | v5                                                                            |
+| ------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------- |
+| A required key is absent        | `undefined is not a valid string`   | `missing key, expected string`                                                |
+| `enumeration` rejects the value | `"green" is not a valid enum value` | `must be one of "red", "blue", but got "green"`                               |
+| `oneOf` finds no match          | `no alternative matched (tried 2)`  | `no alternative matched (5 is not a valid string or 5 is not a valid object)` |
+
+The list of failures in a `oneOf` message is cut at 1000 characters.
+
 ### 3. discriminatedUnion rejects an object or array tag
 
 In v4, the tag was converted to a string before it was compared. An array that contained a valid tag was therefore accepted. In v5 a tag that is an object or an array is always rejected. String, number and boolean tags work as before.
@@ -176,7 +188,8 @@ JsonDecoder.string().decode(5);
 | Code                 | Reported by                                                                |
 | -------------------- | -------------------------------------------------------------------------- |
 | `invalid_type`       | Every decoder that expects one type, such as `string`, `array` or `object` |
-| `invalid_literal`    | `literal`                                                                  |
+| `missing_key`        | The object decoders, when the input does not contain a required key        |
+| `invalid_literal`    | `literal` and `literals`                                                   |
 | `invalid_enum_value` | `enumeration`                                                              |
 | `invalid_length`     | `tuple`, when the number of items is wrong                                 |
 | `unknown_key`        | `objectStrict`                                                             |
@@ -184,7 +197,32 @@ JsonDecoder.string().decode(5);
 | `no_match`           | `oneOf`                                                                    |
 | `custom`             | `fail` and `customIssue()`                                                 |
 
-When `oneOf` joins several failures at the same path into one issue, the issue keeps their code if they all have the same one. If not, the code is `no_match`.
+An issue with the code `missing_key` has no `received`. If your decoder for the field creates its own issue with `fail` or `customIssue()`, that issue does not change.
+
+**`oneOf` reports one issue.** In v4, it reported a summary and then the failures of the alternatives, all in the same list. In v5 the failures are in the `alternatives` property of the summary:
+
+```typescript
+const idDecoder = JsonDecoder.oneOf([JsonDecoder.string(), JsonDecoder.object({ id: JsonDecoder.string() })]);
+
+JsonDecoder.object({ product: idDecoder }).decode({ product: { id: 5 } });
+// v4: Err({ issues: [
+//   { message: 'no alternative matched (tried 2)', path: ['product'] },
+//   { message: '{"id":5} is not a valid string', path: ['product'] },
+//   { message: '5 is not a valid string', path: ['product', 'id'] }
+// ] })
+// v5: Err({ issues: [{
+//   message: 'no alternative matched ({"id":5} is not a valid string; id: 5 is not a valid string)',
+//   path: ['product'],
+//   alternatives: [
+//     { message: '{"id":5} is not a valid string', path: [] },
+//     { message: '5 is not a valid string', path: ['id'] }
+//   ]
+// }] })
+```
+
+The paths in `alternatives` start at the value that `oneOf` received, not at the root.
+
+When `oneOf` joins several failures at the same path into one item of `alternatives`, the item keeps their code if they all have the same one. If not, the code is `no_match`.
 
 **If you compare messages,** compare `code` instead. The text of `message` can now change in any release.
 
@@ -199,13 +237,15 @@ JsonDecoder.err([JsonDecoder.customIssue('Expected a string')]);
 JsonDecoder.err([JsonDecoder.customIssue('Expected a string', ['user', 'name'])]);
 ```
 
-**If you log issues or send them to a client,** select the fields that you need. `received` holds the rejected value itself, so an issue can contain private data. `JSON.stringify` also throws if that value is circular or contains a BigInt.
+**If you log issues or send them to a client,** select the fields that you need. `received` holds the rejected value itself, and `message` and `alternatives` contain it too, so an issue can contain private data. `JSON.stringify` also throws if that value is circular or contains a BigInt.
 
 ```typescript
 if (!result.ok) {
-  const safeIssues = result.issues.map(({ code, message, path }) => ({ code, message, path }));
+  const safeIssues = result.issues.map(({ code, path, expected }) => ({ code, path, expected }));
 }
 ```
+
+In v4, `message` already contained the rejected value. See [Private Data in Issues](basic-usage.md#private-data-in-issues).
 
 **If your tests compare complete issues,** they fail because of the new fields. Compare only the fields that you need, for example with `toMatchObject`.
 
@@ -350,7 +390,7 @@ const nameDecoder = JsonDecoder.object({ name: JsonDecoder.string() });
 
 nameDecoder.decode(row);
 // v4: Ok({ value: { name: 'Marty' } })
-// v5: Err({ issues: [{ message: 'undefined is not a valid string', path: ['name'] }] })
+// v5: Err({ issues: [{ message: 'missing key, expected string', path: ['name'] }] })
 
 nameDecoder.decode({ name: row.name }); // Ok({ value: { name: 'Marty' } })
 ```
@@ -386,7 +426,7 @@ const priorityDecoder = JsonDecoder.enumeration(Priority);
 priorityDecoder.decode(1); // Ok({ value: 1 })
 priorityDecoder.decode('Low');
 // v4: Ok({ value: 'Low' })
-// v5: Err({ issues: [{ message: '"Low" is not a valid enum value', path: [] }] })
+// v5: Err({ issues: [{ message: 'must be one of 1, 2, but got "Low"', path: [] }] })
 ```
 
 If your JSON contains the names, convert each name to its value:
@@ -571,6 +611,12 @@ TypeScript reports the old order, with two exceptions. Search for `fallback(` if
 - The default value is `null` or `undefined`, and the project does not use `strictNullChecks`.
 
 At runtime, the old order throws a `TypeError`.
+
+**A default value that is a function is now called.** It receives the issues, and `fallback` returns its result. See [Error Recovery](basic-usage.md#error-recovery). This affects you only if the decoder produces functions. In that case, return the function from another one:
+
+```typescript
+JsonDecoder.fallback(formatterDecoder, () => defaultFormatter);
+```
 
 ### 17. oneOf(), fail() and err() have more precise types
 

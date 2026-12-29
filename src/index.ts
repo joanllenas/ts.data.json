@@ -17,6 +17,7 @@ export { boolean } from './schemas/boolean';
 export { nullValue } from './schemas/null';
 export { undefinedValue } from './schemas/undefined';
 export { literal } from './schemas/literal';
+export { literals } from './schemas/literals';
 export { enumeration } from './schemas/enum';
 
 // Data structures

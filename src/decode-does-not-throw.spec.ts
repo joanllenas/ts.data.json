@@ -123,7 +123,7 @@ const cases: Case[] = [
     name: 'a BigInt in enumeration',
     ...both(schemas => schemas.enumeration({ A: 'a' })),
     input: () => 1n,
-    message: '1n is not a valid enum value'
+    message: 'must be one of "a", but got 1n'
   },
   {
     name: 'a BigInt literal',

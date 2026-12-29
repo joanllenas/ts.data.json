@@ -70,7 +70,7 @@ describe('basic-usage -- enums', () => {
 
     expectOk(colorDecoder.decode('red'), Color.Red);
     expectErrWithIssues(colorDecoder.decode('green'), [
-      { message: '"green" is not a valid enum value', path: [] }
+      { message: 'must be one of "red", "blue", but got "green"', path: [] }
     ]);
   });
 
@@ -78,11 +78,36 @@ describe('basic-usage -- enums', () => {
     const priorityDecoder = JsonDecoder.enumeration(Priority);
 
     expectErrWithIssues(priorityDecoder.decode(3), [
-      { message: '3 is not a valid enum value', path: [] }
+      { message: 'must be one of 1, 2, but got 3', path: [] }
     ]);
     expectErrWithIssues(priorityDecoder.decode('Low'), [
-      { message: '"Low" is not a valid enum value', path: [] }
+      { message: 'must be one of 1, 2, but got "Low"', path: [] }
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unions of Literals
+// ---------------------------------------------------------------------------
+
+describe('basic-usage -- unions of literals', () => {
+  it('accepts only the values of the list', () => {
+    const severityDecoder = JsonDecoder.literals(['error', 'warning']);
+    expectOk(severityDecoder.decode('error'), 'error');
+    expectErrWithIssues(severityDecoder.decode('info'), [
+      {
+        message: 'must be one of "error", "warning", but got "info"',
+        path: []
+      }
+    ]);
+  });
+
+  it('accepts an array declared with as const', () => {
+    const THEMES = ['dark', 'light'] as const;
+    type Theme = (typeof THEMES)[number];
+    const themeDecoder: JsonDecoder.Decoder<Theme> =
+      JsonDecoder.literals(THEMES);
+    expectOk(themeDecoder.decode('dark'), 'dark');
   });
 });
 
@@ -277,7 +302,7 @@ describe('basic-usage -- arrays', () => {
           { id: 1, name: 'John' },
           { id: 2, name: 'Jane', email: 'jane@example.com' }
         ]),
-        [{ message: 'undefined is not a valid string', path: [0, 'email'] }]
+        [{ message: 'missing key, expected string', path: [0, 'email'] }]
       );
     });
   });
@@ -291,6 +316,27 @@ describe('basic-usage -- error recovery', () => {
   it('fallback returns the default value when decoding fails', () => {
     const numberOrZero = JsonDecoder.fallback(JsonDecoder.number(), 0);
     expectOk(numberOrZero.decode('not a number'), 0);
+  });
+
+  it('fallback accepts a function that receives the issues', () => {
+    const warnings: string[] = [];
+    const tagsDecoder = JsonDecoder.fallback(
+      JsonDecoder.array(JsonDecoder.string()),
+      issues => {
+        warnings.push(`Used the default tags: ${issues.length} issues`);
+        return [];
+      }
+    );
+    expectOk(tagsDecoder.decode([1, 2]), []);
+    expect(warnings).toEqual(['Used the default tags: 2 issues']);
+  });
+
+  it('without a function, every failure returns the same array', () => {
+    const tagsDecoder = JsonDecoder.fallback(
+      JsonDecoder.array(JsonDecoder.string()),
+      []
+    );
+    expect(tagsDecoder.parse(1)).toBe(tagsDecoder.parse(2));
   });
 
   describe('oneOf with literal and constant fallback', () => {
@@ -379,6 +425,34 @@ describe('basic-usage -- handling results', () => {
         issue => issue.code === 'unknown_key'
       );
       expect(unknownKeys.map(issue => issue.path)).toEqual([['extra']]);
+    }
+  });
+
+  it('code, path and expected do not contain the rejected value', () => {
+    const tokenDecoder = JsonDecoder.object({
+      id: JsonDecoder.number(),
+      token: JsonDecoder.oneOf([
+        JsonDecoder.number(),
+        JsonDecoder.literals([true, false]),
+        JsonDecoder.array(JsonDecoder.number())
+      ])
+    });
+    const result = tokenDecoder.decode({ id: 'secret', token: ['secret'] });
+    const issues = result.ok ? [] : result.issues;
+    const safeIssues = issues.map(({ code, path, expected }) => ({
+      code,
+      path,
+      expected
+    }));
+    expect(safeIssues).toMatchObject([
+      { code: 'invalid_type', path: ['id'], expected: 'number' },
+      { code: 'no_match', path: ['token'] }
+    ]);
+    expect(JSON.stringify(safeIssues)).not.toContain('secret');
+    for (const { message, received, alternatives } of issues) {
+      expect(message).toContain('secret');
+      expect(JSON.stringify(received)).toContain('secret');
+      expect(JSON.stringify(alternatives ?? 'secret')).toContain('secret');
     }
   });
 

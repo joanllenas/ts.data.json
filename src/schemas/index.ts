@@ -15,6 +15,7 @@ export * from './fail';
 export * from './fallback';
 export * from './lazy';
 export * from './literal';
+export * from './literals';
 export * from './null';
 export * from './nullable';
 export * from './number';

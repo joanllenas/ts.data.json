@@ -13,17 +13,23 @@ import { oneOfFn } from '../internal/schemas';
 
 /**
  * Decoder for a union of alternatives. Tries each decoder in order and returns
- * the first success. When all of them fail, it returns a summary issue stating
- * that none matched, followed by every alternative's failure; issues that share
- * a path are collapsed into a single "X or Y" message so competing alternatives
- * don't read as conjunctive requirements.
+ * the first success. When all of them fail, it returns one issue with the code
+ * `no_match`. The `alternatives` property of that issue has every alternative's
+ * failure. Failures that share a path are joined into a single "X or Y" message
+ * so competing alternatives don't read as conjunctive requirements.
  *
  * **When to use:** reach for `oneOf` for flat unions (primitives, literals) or
  * "try these shapes in order". For other common unions there are more precise
  * tools that produce cleaner errors:
  * - tagged object unions (a shared literal field) -> {@link discriminatedUnion}
+ * - a union of literals -> {@link literals}
  * - `X | null` -> {@link nullable}
  * - `X | undefined` -> {@link optional}
+ *
+ * **Recursive types:** do not use `oneOf` if two or more alternatives contain the
+ * recursive field. Each alternative decodes that field again, so the time doubles
+ * with each level of the input, and a few hundred bytes can take minutes. Use
+ * {@link discriminatedUnion}, which decodes only one alternative.
  *
  * @category Utils
  * @param decoders Array of decoders to try in sequence
@@ -46,10 +52,10 @@ import { oneOfFn } from '../internal/schemas';
  * stringOrNumber.decode('hello'); // Ok<string>
  * stringOrNumber.decode(42); // Ok<number>
  * stringOrNumber.decode(true);
- * // Err({ issues: [
- * //   { message: 'no alternative matched (tried 2)', path: [] },
- * //   { message: 'true is not a valid string or true is not a valid number', path: [] }
- * // ] })
+ * // Err({ issues: [{
+ * //   message: 'no alternative matched (true is not a valid string or true is not a valid number)',
+ * //   path: []
+ * // }] })
  * ```
  *
  * @example
@@ -62,11 +68,14 @@ import { oneOfFn } from '../internal/schemas';
  * });
  *
  * JsonDecoder.oneOf([circle, JsonDecoder.nullValue()]).decode({ kind: 'circle', radius: 'big' });
- * // Err({ issues: [
- * //   { message: 'no alternative matched (tried 2)', path: [] },
- * //   { message: '{"kind":"circle","radius":"big"} is not null', path: [] },
- * //   { message: '"big" is not a valid number', path: ['radius'] }
- * // ] })
+ * // Err({ issues: [{
+ * //   message: 'no alternative matched (radius: "big" is not a valid number; {"kind":"circle","radius":"big"} is not null)',
+ * //   path: [],
+ * //   alternatives: [
+ * //     { message: '"big" is not a valid number', path: ['radius'] },
+ * //     { message: '{"kind":"circle","radius":"big"} is not null', path: [] }
+ * //   ]
+ * // }] })
  *
  * JsonDecoder.nullable(circle).decode({ kind: 'circle', radius: 'big' });
  * // Err({ issues: [{ message: '"big" is not a valid number', path: ['radius'] }] })

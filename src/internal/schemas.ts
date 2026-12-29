@@ -12,10 +12,17 @@
  * @internal
  */
 
-import { customIssue, err, ok, type DecodingIssue } from '../utils/result';
-import type { DecodeFn } from './runtime';
+import {
+  customIssue,
+  err,
+  ok,
+  type DecodingIssue,
+  type DecodingIssueCode
+} from '../utils/result';
+import { formatIssues, type DecodeFn } from './runtime';
 import {
   appendIssues,
+  cutText,
   primitiveError,
   prependPath,
   renderValue
@@ -243,24 +250,36 @@ function enumValues(enumObj: Readonly<Record<string, unknown>>): Set<unknown> {
   return values;
 }
 
-/** @internal */
-export function enumerationFn<E extends string | number>(
-  enumObj: EnumObjectOf<E>
-): DecodeFn<E> {
-  const values = enumValues(enumObj);
+/** Accepts any of `values`. `code` tells `enumeration` and `literals` apart. */
+function memberFn<T>(
+  values: ReadonlySet<unknown>,
+  code: DecodingIssueCode
+): DecodeFn<T> {
   const expected = Array.from(values, renderValue).join(', ');
   return (json: unknown) =>
     values.has(json)
-      ? ok<E>(json as E)
-      : err<E>([
+      ? ok<T>(json as T)
+      : err<T>([
           {
-            code: 'invalid_enum_value',
-            message: `${renderValue(json)} is not a valid enum value`,
+            code,
+            message: `must be one of ${expected}, but got ${renderValue(json)}`,
             path: [],
             expected,
             received: json
           }
         ]);
+}
+
+/** @internal */
+export function enumerationFn<E extends string | number>(
+  enumObj: EnumObjectOf<E>
+): DecodeFn<E> {
+  return memberFn(enumValues(enumObj), 'invalid_enum_value');
+}
+
+/** @internal */
+export function literalsFn<T>(values: ReadonlyArray<T>): DecodeFn<T> {
+  return memberFn(new Set(values), 'invalid_literal');
 }
 
 /** @internal */
@@ -335,6 +354,37 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
   };
 }
 
+/** The issue for a required key that the input does not contain. */
+function missingKeyIssue(
+  { key, sourceKey }: Pick<ObjectField, 'key' | 'sourceKey'>,
+  expected: string | undefined
+): DecodingIssue {
+  // The path has the name of the property, so the message names the JSON key when `fromKey` makes them different.
+  const jsonKey = key === sourceKey ? '' : ` ${renderValue(sourceKey)}`;
+  const expectation = expected === undefined ? '' : `, expected ${expected}`;
+  const issue: DecodingIssue = {
+    code: 'missing_key',
+    message: `missing key${jsonKey}${expectation}`,
+    path: [key]
+  };
+  return expected === undefined ? issue : { ...issue, expected };
+}
+
+/** The issues of a field that failed, with the location of the field in their path. */
+function fieldIssues(
+  json: Record<string, unknown>,
+  field: ObjectField,
+  issues: ReadonlyArray<DecodingIssue>
+): DecodingIssue[] {
+  const isMissingKey =
+    !Object.hasOwn(json, field.sourceKey) &&
+    // A `custom` issue keeps the message that the user wrote.
+    issues.every(({ code, path }) => code !== 'custom' && path.length === 0);
+  return isMissingKey
+    ? [missingKeyIssue(field, issues[0]?.expected)]
+    : prependPath(issues, field.key);
+}
+
 /**
  * Decodes each field of `json` into a new object. Appends the issues of the fields that fail to `allIssues`.
  *
@@ -350,7 +400,7 @@ function decodeFields(
   for (const field of fields) {
     const result = field.decode(getOwn(json, field.sourceKey));
     if (!result.ok) {
-      appendIssues(allIssues, prependPath(result.issues, field.key));
+      appendIssues(allIssues, fieldIssues(json, field, result.issues));
     } else if (
       result.value !== undefined ||
       Object.hasOwn(json, field.sourceKey) ||
@@ -452,11 +502,21 @@ export function nullableFn<T>(decode: DecodeFn<T>): DecodeFn<T | null> {
 /** @internal */
 export function fallbackFn<T>(
   decode: DecodeFn<T>,
-  defaultValue: T
+  defaultValue: T | ((issues: ReadonlyArray<DecodingIssue>) => T)
 ): DecodeFn<T> {
   return (json: unknown) => {
     const result = decode(json);
-    return result.ok ? result : ok<T>(defaultValue);
+    if (result.ok) {
+      return result;
+    }
+    // TypeScript does not narrow `T`, because `T` can be a function type too.
+    return ok<T>(
+      typeof defaultValue === 'function'
+        ? (defaultValue as (issues: ReadonlyArray<DecodingIssue>) => T)(
+            result.issues
+          )
+        : defaultValue
+    );
   };
 }
 
@@ -476,18 +536,51 @@ export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
       }
       branches.push(result.issues);
     }
-    // No alternative matched: report a summary followed by every alternative's failure.
-    // Issues sharing a path are collapsed into a single "X or Y" message so competing alternatives don't read as conjunctive requirements
-    return err<T>([
-      {
-        code: 'no_match',
-        message: `no alternative matched (tried ${decoders.length})`,
-        path: [],
-        received: json
-      },
-      ...collapseAlternatives(branches)
-    ]);
+    const alternatives = collapseAlternatives(
+      branches.map(issues => issues.flatMap(alternativesOf))
+    );
+    return err<T>([{ ...noMatchIssue(alternatives), received: json }]);
   };
+}
+
+const MAX_ALTERNATIVES_LENGTH = 1000;
+
+/**
+ * The only issue of a `oneOf` that fails, because one wrong value is one problem.
+ *
+ * The message contains the failures too, because `parse()` and Standard Schema show nothing else.
+ * It has a limit, because the message of a nested `oneOf` is part of the message of the outer one.
+ */
+function noMatchIssue(
+  alternatives: ReadonlyArray<DecodingIssue>
+): DecodingIssue {
+  const [first, ...others] = alternatives;
+  // With a failure inside the value, the type of the value itself can be correct.
+  const expected =
+    first?.path.length === 0 && others.length === 0
+      ? first.expected
+      : undefined;
+  const failures =
+    alternatives.length === 0
+      ? ''
+      : ` (${cutText(formatIssues(alternatives), MAX_ALTERNATIVES_LENGTH)})`;
+  return {
+    code: 'no_match',
+    message: `no alternative matched${failures}`,
+    path: [],
+    ...(expected !== undefined && { expected }),
+    alternatives
+  };
+}
+
+/**
+ * The alternatives of a nested `oneOf` that failed at the root, or the issue itself.
+ * Both `oneOf` decoders received the same value, so their alternatives belong to one list.
+ */
+function alternativesOf(issue: DecodingIssue): ReadonlyArray<DecodingIssue> {
+  return issue.alternatives && issue.path.length === 0
+    ? issue.alternatives
+    : [issue];
 }
 
 type NonEmptyIssues = [DecodingIssue, ...DecodingIssue[]];
@@ -526,6 +619,18 @@ function joinAlternatives(issues: NonEmptyIssues): DecodingIssue {
   const hasSameReceived = issues.every(
     issue => 'received' in issue && Object.is(issue.received, first.received)
   );
+  const received = hasSameReceived ? { received: first.received } : {};
+  if (issues.some(({ alternatives }) => alternatives)) {
+    // A nested `oneOf` failed at this path, so the other failures here are more alternatives for the same value.
+    const branches = issues.map(issue =>
+      alternativesOf({ ...issue, path: [] })
+    );
+    return {
+      ...noMatchIssue(collapseAlternatives(branches)),
+      path: first.path,
+      ...received
+    };
+  }
   return {
     code: issues.every(issue => issue.code === first.code)
       ? first.code
@@ -533,7 +638,7 @@ function joinAlternatives(issues: NonEmptyIssues): DecodingIssue {
     message: issues.map(issue => issue.message).join(' or '),
     path: first.path,
     ...(!expected.has(undefined) && { expected: [...expected].join(' or ') }),
-    ...(hasSameReceived && { received: first.received })
+    ...received
   };
 }
 
@@ -631,7 +736,11 @@ export function discriminatedUnionFn(
     if (!isObject(json)) {
       return err(objectError(json, 'object'));
     }
-    const tag: any = getOwn(json, discriminant);
+    if (!Object.hasOwn(json, discriminant)) {
+      const field = { key: discriminant, sourceKey: discriminant };
+      return err([missingKeyIssue(field, expected)]);
+    }
+    const tag: any = json[discriminant];
     // An object tag would be converted to a string. That can throw, and it makes `['circle']` match `circle`.
     const isObjectTag = Object(tag) === tag;
     const decode = isObjectTag ? undefined : getOwn(mapping, tag);

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
 import { customIssue, Decoder, err, type FromDecoder, ok } from './index';
-import { expectErrWithIssues, expectOk } from '../test/assert-result';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // ---------------------------------------------------------------------------
 // Custom Decoders
@@ -175,6 +179,62 @@ describe('advanced-usage -- recursive types', () => {
       { message: '12 is not a valid string', path: ['children', 2, 'value'] }
     ]);
   });
+
+  describe('recursive unions', () => {
+    type Expression =
+      | { kind: 'value'; value: number }
+      | { kind: 'negate'; operand: Expression }
+      | { kind: 'double'; operand: Expression };
+
+    /** The decoder of the guide, and a count of the times that it reads the innermost value. */
+    const createDecoder = (combine: 'discriminatedUnion' | 'oneOf') => {
+      let reads = 0;
+      const operand = JsonDecoder.lazy(() => expressionDecoder);
+      const variants = {
+        value: JsonDecoder.object({
+          kind: JsonDecoder.literal('value'),
+          value: JsonDecoder.number().map(value => {
+            reads++;
+            return value;
+          })
+        }),
+        negate: JsonDecoder.object({
+          kind: JsonDecoder.literal('negate'),
+          operand
+        }),
+        double: JsonDecoder.object({
+          kind: JsonDecoder.literal('double'),
+          operand
+        })
+      };
+      const expressionDecoder: Decoder<Expression> =
+        combine === 'oneOf'
+          ? JsonDecoder.oneOf<Expression>([
+              variants.value,
+              variants.negate,
+              variants.double
+            ])
+          : JsonDecoder.discriminatedUnion('kind', variants);
+      return { decoder: expressionDecoder, readsOf: () => reads };
+    };
+
+    const nest = (levels: number): Expression =>
+      levels === 0
+        ? { kind: 'value', value: 1 }
+        : { kind: 'double', operand: nest(levels - 1) };
+
+    it('discriminatedUnion decodes each level once', () => {
+      const { decoder, readsOf } = createDecoder('discriminatedUnion');
+      expectOk(decoder.decode(nest(10)), nest(10));
+      expect(readsOf()).toBe(1);
+    });
+
+    it('oneOf decodes the inner value twice as often for each level', () => {
+      const { decoder, readsOf } = createDecoder('oneOf');
+      expectOk(decoder.decode(nest(10)), nest(10));
+      expect(readsOf()).toBe(2 ** 10);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -241,6 +301,32 @@ describe('advanced-usage -- union types and type discrimination', () => {
       shapeDecoder.decode({ type: 'circle', radius: 'big' }),
       [{ message: '"big" is not a valid number', path: ['radius'] }]
     );
+  });
+
+  it('oneOf reports one issue with the failure of each alternative', () => {
+    const productIdDecoder = JsonDecoder.oneOf([
+      JsonDecoder.string(),
+      JsonDecoder.object({ id: JsonDecoder.string() }).map(
+        product => product.id
+      )
+    ]);
+    const orderDecoder = JsonDecoder.object({ product: productIdDecoder });
+
+    expectErrWithIssues(orderDecoder.decode({ product: 5 }), [
+      {
+        message:
+          'no alternative matched (5 is not a valid string or 5 is not a valid object)',
+        path: ['product']
+      }
+    ]);
+
+    const result = orderDecoder.decode({ product: {} });
+    const [issue] = result.ok ? [] : result.issues;
+    expect(issue.path).toEqual(['product']);
+    expectIssues(issue.alternatives, [
+      { message: '{} is not a valid string', path: [] },
+      { message: 'missing key, expected string', path: ['id'] }
+    ]);
   });
 
   it('lists the expected tags for an unknown discriminator', () => {

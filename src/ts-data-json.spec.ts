@@ -197,30 +197,30 @@ describe('json-decoder', () => {
     });
     it('should fail when the value is not in the enum', () => {
       expectErrWithIssues(JsonDecoder.enumeration<IntEnum>(IntEnum).decode(3), [
-        { message: '3 is not a valid enum value', path: [] }
+        { message: 'must be one of 0, 1, 2, but got 3', path: [] }
       ]);
       expectErrWithIssues(
         JsonDecoder.enumeration<OddlyOrderedIntEnum>(
           OddlyOrderedIntEnum
         ).decode(3),
-        [{ message: '3 is not a valid enum value', path: [] }]
+        [{ message: 'must be one of 2, 8, -3, 0, but got 3', path: [] }]
       );
       expectErrWithIssues(
         JsonDecoder.enumeration<HeterogeneousEnum>(HeterogeneousEnum).decode(0),
-        [{ message: '0 is not a valid enum value', path: [] }]
+        [{ message: 'must be one of 1, 2, "foo", but got 0', path: [] }]
       );
     });
     it('should reject the member names of a numeric enum', () => {
       expectErrWithIssues(JsonDecoder.enumeration(IntEnum).decode('A'), [
-        { message: '"A" is not a valid enum value', path: [] }
+        { message: 'must be one of 0, 1, 2, but got "A"', path: [] }
       ]);
       expectErrWithIssues(
         JsonDecoder.enumeration(OddlyOrderedIntEnum).decode('C'),
-        [{ message: '"C" is not a valid enum value', path: [] }]
+        [{ message: 'must be one of 2, 8, -3, 0, but got "C"', path: [] }]
       );
       expectErrWithIssues(
         JsonDecoder.enumeration(HeterogeneousEnum).decode('X'),
-        [{ message: '"X" is not a valid enum value', path: [] }]
+        [{ message: 'must be one of 1, 2, "foo", but got "X"', path: [] }]
       );
     });
     it('should accept a name that is also the value of another member', () => {
@@ -245,7 +245,7 @@ describe('json-decoder', () => {
       }
       expectErrWithIssues(JsonDecoder.enumeration(WithAlias).decode('Low'), [
         {
-          message: '"Low" is not a valid enum value',
+          message: 'must be one of 1, 2, "none", but got "Low"',
           path: [],
           expected: '1, 2, "none"'
         }
@@ -274,6 +274,27 @@ describe('json-decoder', () => {
         JsonDecoder.fallback(JsonDecoder.boolean(), false).decode(undefined),
         false
       );
+    });
+    it('should call a function with the issues and return its result', () => {
+      const received: JsonDecoder.DecodingIssue[] = [];
+      const decoder = JsonDecoder.fallback(JsonDecoder.number(), issues => {
+        received.push(...issues);
+        return 0;
+      });
+      expectOk(decoder.decode(1), 1);
+      expect(received).toEqual([]);
+      expectOk(decoder.decode('x'), 0);
+      expectIssues(received, [
+        { message: '"x" is not a valid number', path: [] }
+      ]);
+    });
+    it('should return a new value for each failure when it receives a function', () => {
+      const decoder = JsonDecoder.fallback(
+        JsonDecoder.array(JsonDecoder.string()),
+        () => []
+      );
+      decoder.parse(1).push('x');
+      expectOk(decoder.decode(1), []);
     });
   });
 
@@ -418,9 +439,9 @@ describe('json-decoder', () => {
           JsonDecoder.number()
         ]).decode(true),
         [
-          { message: 'no alternative matched (tried 2)', path: [] },
           {
-            message: 'true is not a valid string or true is not a valid number',
+            message:
+              'no alternative matched (true is not a valid string or true is not a valid number)',
             path: []
           }
         ]
@@ -523,11 +544,9 @@ describe('json-decoder', () => {
 
     it('should fail when any of the provided decoders fail', () => {
       expectErrWithIssues(userDecoder.decode({ firstname: 'John' }), [
-        { message: 'undefined is not a valid string', path: ['lastname'] },
-        { message: 'no alternative matched (tried 2)', path: ['role'] },
+        { message: 'missing key, expected string', path: ['lastname'] },
         {
-          message:
-            'undefined is not exactly "admin" or undefined is not exactly "user"',
+          message: 'missing key, expected "admin" or "user"',
           path: ['role']
         }
       ]);
@@ -1087,7 +1106,7 @@ describe('json-decoder', () => {
 
       expectErrWithIssues(groupDecoder.decode(group), [
         {
-          message: 'undefined is not a valid string',
+          message: 'missing key, expected string',
           path: ['users', 'KJH764', 'lastname']
         }
       ]);
@@ -1481,7 +1500,7 @@ describe('json-decoder', () => {
 
       it('should fail when decoded value does not match schema', () => {
         expect(() => userDecoder.parse({ firstname: 'John' })).toThrowError(
-          'lastname: undefined is not a valid string'
+          'lastname: missing key, expected string'
         );
       });
     });

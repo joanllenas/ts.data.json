@@ -78,7 +78,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
   /**
    * Decodes a JSON object of type <T> and returns a Result<T>
    *
-   * Does not throw on invalid input. An exception from a {@link map} or {@link flatMap} callback, or from a getter in the input, reaches the caller.
+   * Does not throw on invalid input. An exception from a {@link map}, {@link flatMap} or `fallback` callback, or from a getter in the input, reaches the caller.
    * So does the `RangeError` of a `lazy` or `allOf` decoder when the input is circular or nested too deeply.
    *
    * @param json The JSON object to decode

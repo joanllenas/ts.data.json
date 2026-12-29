@@ -120,6 +120,26 @@ treeDecoder.decode(badTree);
 // Err({ issues: [{ message: '12 is not a valid string', path: ['children', 2, 'value'] }] })
 ```
 
+### Recursive Unions
+
+When the recursive type is a union, use `discriminatedUnion` and not `oneOf`:
+
+```typescript
+type Expression = { kind: 'value'; value: number } | { kind: 'negate'; operand: Expression } | { kind: 'double'; operand: Expression };
+
+const expressionDecoder: JsonDecoder.Decoder<Expression> = JsonDecoder.lazy(() =>
+  JsonDecoder.discriminatedUnion('kind', {
+    value: JsonDecoder.object({ kind: JsonDecoder.literal('value'), value: JsonDecoder.number() }),
+    negate: JsonDecoder.object({ kind: JsonDecoder.literal('negate'), operand: expressionDecoder }),
+    double: JsonDecoder.object({ kind: JsonDecoder.literal('double'), operand: expressionDecoder })
+  })
+);
+```
+
+`oneOf` tries the alternatives one after the other. Here, `negate` and `double` both contain `operand`, so `oneOf` can decode each `operand` twice. The time doubles with each level of the input: an input of a few hundred bytes can take minutes. This is a security problem if you do not control the input. `discriminatedUnion` reads the tag first and decodes only one alternative.
+
+`oneOf` is safe for a recursive type when only one alternative contains the recursive field.
+
 ## Union Types and Type Discrimination
 
 For composite types, pick the combinator that matches the shape:
@@ -127,6 +147,7 @@ For composite types, pick the combinator that matches the shape:
 | You want…                                                 | Use                                 |
 | --------------------------------------------------------- | ----------------------------------- |
 | One of several alternatives, tried in order               | `oneOf([a, b, …])`                  |
+| One of several strings, numbers or booleans               | `literals(['a', 'b'])`              |
 | A tagged union of objects (shared literal field)          | `discriminatedUnion('kind', { … })` |
 | To merge several object decoders (intersection / `A & B`) | `allOf([a, b, …])`                  |
 | A value that may be `null`                                | `nullable(decoder)`                 |
@@ -134,6 +155,29 @@ For composite types, pick the combinator that matches the shape:
 
 `oneOf` is the general union: it returns the first match and, on failure, reports every
 alternative. Prefer `nullable`/`optional` over `oneOf([x, null])`/`oneOf([x, undefined])`.
+
+When `oneOf` fails, it reports one issue with the code `no_match`. Its `alternatives` property has the failure of each alternative:
+
+```typescript
+const productIdDecoder = JsonDecoder.oneOf([JsonDecoder.string(), JsonDecoder.object({ id: JsonDecoder.string() }).map(product => product.id)]);
+const orderDecoder = JsonDecoder.object({ product: productIdDecoder });
+
+orderDecoder.decode({ product: 5 });
+// Err({ issues: [{ message: 'no alternative matched (5 is not a valid string or 5 is not a valid object)', path: ['product'] }] })
+
+const result = orderDecoder.decode({ product: {} });
+if (!result.ok) {
+  const [issue] = result.issues;
+  issue.path; // ['product']
+  issue.alternatives;
+  // [
+  //   { message: '{} is not a valid string', path: [] },
+  //   { message: 'missing key, expected string', path: ['id'] }
+  // ]
+}
+```
+
+The paths in `alternatives` start at the value that `oneOf` received. To get the location from the root, join them: `[...issue.path, ...alternative.path]`.
 
 ### Tagged unions: `discriminatedUnion`
 

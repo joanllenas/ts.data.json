@@ -94,6 +94,12 @@ const cases: Case[] = [
     inputs: ['circle', 'square', null, 0]
   },
   {
+    name: 'literals',
+    main: () => J.literals(['circle', 1, true, null]),
+    mini: () => M.literals(['circle', 1, true, null]),
+    inputs: ['circle', 1, true, null, 'square', '1', undefined, ['circle']]
+  },
+  {
     name: 'enumeration',
     main: () => J.enumeration<Suit>(Suit),
     mini: () => M.enumeration<Suit>(Suit),
@@ -204,6 +210,12 @@ const cases: Case[] = [
     main: () => J.fallback(J.number(), 0),
     mini: () => M.fallback(M.number(), 0),
     inputs: [5, 'nope', null, undefined]
+  },
+  {
+    name: 'fallback with a function',
+    main: () => J.fallback(J.number(), issues => issues.length),
+    mini: () => M.fallback(M.number(), issues => issues.length),
+    inputs: [5, 'nope']
   },
   {
     name: 'oneOf',

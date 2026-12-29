@@ -116,7 +116,7 @@ describe('error handling', () => {
         Red = 'red'
       }
       expectErrWithIssues(jd.enumeration<Color>(Color).decode('green'), [
-        { message: '"green" is not a valid enum value', path: [] }
+        { message: 'must be one of "red", but got "green"', path: [] }
       ]);
     });
 
@@ -126,11 +126,11 @@ describe('error handling', () => {
       }
       // A string value keeps its quotes...
       expectErrWithIssues(jd.enumeration<Color>(Color).decode('green'), [
-        { message: '"green" is not a valid enum value', path: [] }
+        { message: 'must be one of "red", but got "green"', path: [] }
       ]);
       // ...while `null` renders WITHOUT quotes, exactly like string().decode(null).
       expectErrWithIssues(jd.enumeration<Color>(Color).decode(null), [
-        { message: 'null is not a valid enum value', path: [] }
+        { message: 'must be one of "red", but got null', path: [] }
       ]);
       expectErrWithIssues(jd.string().decode(null), [
         { message: 'null is not a valid string', path: [] }
@@ -141,16 +141,16 @@ describe('error handling', () => {
   describe('oneOf', () => {
     it('reports that none of zero alternatives matched for an empty list', () => {
       expectErrWithIssues(jd.oneOf<never>([]).decode(true), [
-        { message: 'no alternative matched (tried 0)', path: [] }
+        { message: 'no alternative matched', path: [], alternatives: [] }
       ]);
     });
 
-    it('fails with a none-matched summary plus the rejected alternatives collapsed', () => {
+    it('fails with one issue that contains the rejected alternatives', () => {
       const decoder = jd.oneOf<string | number>([jd.string(), jd.number()]);
       expectErrWithIssues(decoder.decode(true), [
-        { message: 'no alternative matched (tried 2)', path: [] },
         {
-          message: 'true is not a valid string or true is not a valid number',
+          message:
+            'no alternative matched (true is not a valid string or true is not a valid number)',
           path: []
         }
       ]);
@@ -164,7 +164,7 @@ describe('error handling', () => {
         jd.object({ lastname: jd.string() })
       ]);
       expectErrWithIssues(decoder.decode({ firstname: 'a' }), [
-        { message: 'undefined is not a valid string', path: ['lastname'] }
+        { message: 'missing key, expected string', path: ['lastname'] }
       ]);
     });
   });
@@ -324,12 +324,12 @@ describe('issue path formatting', () => {
 // blocks). These tests assert the EXACT current output (order included).
 // ---------------------------------------------------------------------------
 describe('oneOf - primitive unions and nesting', () => {
-  it('1. flat primitive union collapses the alternatives into one issue', () => {
+  it('1. flat primitive union joins the alternatives into one issue', () => {
     const decoder = jd.oneOf<string | number>([jd.string(), jd.number()]);
     expectErrWithIssues(decoder.decode(true), [
-      { message: 'no alternative matched (tried 2)', path: [] },
       {
-        message: 'true is not a valid string or true is not a valid number',
+        message:
+          'no alternative matched (true is not a valid string or true is not a valid number)',
         path: []
       }
     ]);
@@ -340,9 +340,9 @@ describe('oneOf - primitive unions and nesting', () => {
       items: jd.array(jd.oneOf<string | number>([jd.string(), jd.number()]))
     });
     expectErrWithIssues(decoder.decode({ items: [true] }), [
-      { message: 'no alternative matched (tried 2)', path: ['items', 0] },
       {
-        message: 'true is not a valid string or true is not a valid number',
+        message:
+          'no alternative matched (true is not a valid string or true is not a valid number)',
         path: ['items', 0]
       }
     ]);
@@ -369,7 +369,7 @@ describe('allOf - complex combinations and nesting', () => {
     ]);
   });
 
-  it('2. a failing oneOf sub-decoder contributes its summary + collapsed alternatives', () => {
+  it('2. a failing oneOf sub-decoder contributes one issue', () => {
     const decoder = jd.allOf([
       jd.object({ firstname: jd.string() }),
       jd.object({
@@ -377,10 +377,9 @@ describe('allOf - complex combinations and nesting', () => {
       })
     ]);
     expectErrWithIssues(decoder.decode({ firstname: 'John', role: 'guest' }), [
-      { message: 'no alternative matched (tried 2)', path: ['role'] },
       {
         message:
-          '"guest" is not exactly "admin" or "guest" is not exactly "user"',
+          'no alternative matched ("guest" is not exactly "admin" or "guest" is not exactly "user")',
         path: ['role']
       }
     ]);
@@ -423,7 +422,7 @@ describe('allOf - complex combinations and nesting', () => {
     expectOk(decoder.decode({ a: { x: 1, y: 2 } }), { a: { x: 1, y: 2 } });
     // Err: the second branch fails on the merged value.
     expectErrWithIssues(decoder.decode({ a: { x: 1 } }), [
-      { message: 'undefined is not a valid number', path: ['a', 'y'] }
+      { message: 'missing key, expected number', path: ['a', 'y'] }
     ]);
   });
 });
@@ -468,7 +467,7 @@ describe('discriminatedUnion - complex combinations and nesting', () => {
   it('3. reports the expected tags when the discriminant is missing', () => {
     expectErrWithIssues(shape.decode({ radius: 5 }), [
       {
-        message: '"kind" must be one of "circle", "square", but got undefined',
+        message: 'missing key, expected "circle", "square"',
         path: ['kind']
       }
     ]);

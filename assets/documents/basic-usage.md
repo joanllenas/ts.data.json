@@ -55,7 +55,7 @@ colorDecoder.decode('red'); // Ok({ value: 'red' })
 
 // A string value keeps its quotes...
 colorDecoder.decode('green');
-// Err({ issues: [{ message: '"green" is not a valid enum value', path: [] }] })
+// Err({ issues: [{ message: 'must be one of "red", "blue", but got "green"', path: [] }] })
 
 // ...while a numeric value is rendered without quotes.
 enum Priority {
@@ -65,12 +65,34 @@ enum Priority {
 
 const priorityDecoder = JsonDecoder.enumeration(Priority);
 priorityDecoder.decode(3);
-// Err({ issues: [{ message: '3 is not a valid enum value', path: [] }] })
+// Err({ issues: [{ message: 'must be one of 1, 2, but got 3', path: [] }] })
 
 // The member names are not values.
 priorityDecoder.decode('Low');
-// Err({ issues: [{ message: '"Low" is not a valid enum value', path: [] }] })
+// Err({ issues: [{ message: 'must be one of 1, 2, but got "Low"', path: [] }] })
 ```
+
+## Unions of Literals
+
+Use `literals` for a union of strings, numbers, booleans or `null`:
+
+```typescript
+const severityDecoder = JsonDecoder.literals(['error', 'warning']); // Decoder<'error' | 'warning'>
+severityDecoder.decode('error'); // Ok({ value: 'error' })
+severityDecoder.decode('info');
+// Err({ issues: [{ message: 'must be one of "error", "warning", but got "info"', path: [] }] })
+```
+
+An array declared with `as const` works too, so the type and the decoder can use the same list:
+
+```typescript
+const THEMES = ['dark', 'light'] as const;
+type Theme = (typeof THEMES)[number]; // 'dark' | 'light'
+
+const themeDecoder = JsonDecoder.literals(THEMES); // Decoder<'dark' | 'light'>
+```
+
+For one value, use `literal`.
 
 ## Object Decoding
 
@@ -194,7 +216,7 @@ usersDecoder.decode([
   { id: 1, name: 'John' },
   { id: 2, name: 'Jane', email: 'jane@example.com' }
 ]);
-// Err({ issues: [{ message: 'undefined is not a valid string', path: [0, 'email'] }] })
+// Err({ issues: [{ message: 'missing key, expected string', path: [0, 'email'] }] })
 ```
 
 ## Error Recovery
@@ -206,6 +228,20 @@ const numberOrZero = JsonDecoder.fallback(JsonDecoder.number(), 0);
 
 numberOrZero.decode('not a number'); // Ok({ value: 0 })
 ```
+
+The second argument can also be a function. It receives the issues and returns the value:
+
+```typescript
+const tagsDecoder = JsonDecoder.fallback(JsonDecoder.array(JsonDecoder.string()), issues => {
+  console.warn(`Used the default tags: ${issues.length} issues`);
+  return [];
+});
+```
+
+Use a function in these two cases:
+
+- You want to know that the default value was used. Without a function, the issues are lost.
+- The default value is an array or an object, and your code changes it. Without a function, every failure returns the same array or object.
 
 You can use other strategies combining other decoders:
 
@@ -281,13 +317,14 @@ These functions convert issues to text:
 
 An issue has these fields:
 
-| Field      | Content                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `code`     | The kind of failure, such as `invalid_type` or `unknown_key`. It is stable across releases. |
-| `message`  | Text for people. It can change in any release.                                              |
-| `path`     | The keys and indexes from the root to the failing field.                                    |
-| `expected` | A description of the accepted value, when the decoder has one.                              |
-| `received` | The rejected value itself, when the decoder reports it.                                     |
+| Field          | Content                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| `code`         | The kind of failure, such as `invalid_type` or `unknown_key`. It is stable across releases. |
+| `message`      | Text for people. It can change in any release.                                              |
+| `path`         | The keys and indexes from the root to the failing field.                                    |
+| `expected`     | A description of the accepted value, when the decoder has one.                              |
+| `received`     | The rejected value itself, when the decoder reports it.                                     |
+| `alternatives` | Why each alternative of a `oneOf` failed. Only an issue with the code `no_match` has it.    |
 
 Compare `code` in your program, not `message`:
 
@@ -297,9 +334,24 @@ if (!result.ok) {
 }
 ```
 
-`received` can hold any part of the input. Remove it before you log issues or send them to a client, if the input can contain private or very large data.
-
 A rejected value longer than 100 characters is cut in the message and ends with `...`.
+
+### Private Data in Issues
+
+`message`, `received` and `alternatives` contain the rejected value. The message of a `DecodingError` contains it too. If the input can contain private data, such as a token or an email address, log only the other fields:
+
+```typescript
+if (!result.ok) {
+  const safeIssues = result.issues.map(({ code, path, expected }) => ({ code, path, expected }));
+  console.warn(safeIssues); // [{ code: 'invalid_type', path: ['id'], expected: 'number' }]
+}
+```
+
+`path` contains keys of the input. With `record` and `objectStrict`, the input chooses these keys, so they can be private too.
+
+`fail` and `customIssue` use the message that you write. Their issues have no `received`.
+
+### Errors That parse() Throws
 
 `parse()`, `decodePromise()` and `unwrap()` do not return a result. On failure they produce a `DecodingError`, which has the same `issues`:
 
@@ -354,7 +406,7 @@ J.parse(userDecoder, json); // instead of userDecoder.parse(json)
 J.map(J.string(), s => s.trim()); // instead of .map(s => s.trim())
 ```
 
-Both entry points validate identically and report the same issues. `mini` exists to drop the class wrapper, which saves about 1 kB minified: roughly 450 bytes instead of 1550 for a single decoder. Use it when you are counting bytes, and the main entry point when you prefer the chained method style.
+Both entry points validate identically and report the same issues. `mini` exists to drop the class wrapper, which saves about 1 kB minified: roughly 470 bytes instead of 1550 for a single decoder. Use it when you are counting bytes, and the main entry point when you prefer the chained method style.
 
 Decoders from the two entry points are different types and cannot be mixed, so pick one per project.
 

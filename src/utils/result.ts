@@ -13,16 +13,18 @@ import { formatIssues } from '../internal/runtime';
  * | Code                 | Reported by                                                                         |
  * | -------------------- | ----------------------------------------------------------------------------------- |
  * | `invalid_type`       | Every decoder that expects one type, such as `string`, `array` or `object`          |
- * | `invalid_literal`    | `literal`                                                                           |
+ * | `missing_key`        | `object`, `objectStrict` and `discriminatedUnion`, when a required key is absent    |
+ * | `invalid_literal`    | `literal` and `literals`                                                            |
  * | `invalid_enum_value` | `enumeration`                                                                       |
  * | `invalid_length`     | `tuple`, when the number of items is wrong                                          |
  * | `unknown_key`        | `objectStrict`                                                                      |
  * | `invalid_tag`        | `discriminatedUnion`                                                                |
- * | `no_match`           | `oneOf`, and an issue that joins alternatives with different codes                  |
+ * | `no_match`           | `oneOf`, and an item of `alternatives` that joins failures with different codes     |
  * | `custom`             | `fail` and {@link customIssue}                                                      |
  */
 export type DecodingIssueCode =
   | 'invalid_type'
+  | 'missing_key'
   | 'invalid_literal'
   | 'invalid_enum_value'
   | 'invalid_length'
@@ -60,6 +62,13 @@ export interface DecodingIssue {
   readonly expected?: string;
   /** The rejected value itself, not a copy and not rendered as text. */
   readonly received?: unknown;
+  /**
+   * Why each alternative of `oneOf` failed. Only an issue with the code `no_match` has it.
+   * Failures at the same path are joined into one issue.
+   *
+   * The paths start at the value that `oneOf` received, not at the root. The `path` of this issue is the location of that value.
+   */
+  readonly alternatives?: ReadonlyArray<DecodingIssue>;
 }
 
 /**

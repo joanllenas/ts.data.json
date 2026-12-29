@@ -27,6 +27,7 @@ const invalidType = (
 
 const list = [1, 2, 3];
 const nonEmptyObject = { a: 1 };
+const objectWithNumberId = { id: 1 };
 
 const cases: Case[] = [
   {
@@ -116,10 +117,51 @@ const cases: Case[] = [
     issues: [
       {
         code: 'invalid_enum_value',
-        message: '"green" is not a valid enum value',
+        message: 'must be one of "red", "blue", but got "green"',
         path: [],
         expected: '"red", "blue"',
         received: 'green'
+      }
+    ]
+  },
+  {
+    name: 'literals',
+    main: J.literals(['a', 1, null]),
+    mini: M.literals(['a', 1, null]),
+    input: 'b',
+    issues: [
+      {
+        code: 'invalid_literal',
+        message: 'must be one of "a", 1, null, but got "b"',
+        path: [],
+        expected: '"a", 1, null',
+        received: 'b'
+      }
+    ]
+  },
+  {
+    name: 'oneOf',
+    main: J.oneOf([J.string(), J.object({ id: J.string() })]),
+    mini: M.oneOf([M.string(), M.object({ id: M.string() })]),
+    input: objectWithNumberId,
+    issues: [
+      {
+        code: 'no_match',
+        message:
+          'no alternative matched ({"id":1} is not a valid string; id: 1 is not a valid string)',
+        path: [],
+        received: objectWithNumberId,
+        alternatives: [
+          invalidType(
+            '{"id":1} is not a valid string',
+            'string',
+            objectWithNumberId
+          ),
+          {
+            ...invalidType('1 is not a valid string', 'string', 1),
+            path: ['id']
+          }
+        ]
       }
     ]
   },
@@ -194,13 +236,13 @@ describe('issue codes', () => {
 
   it('keeps every field when an outer decoder extends the path', () => {
     const decoder = J.object({ user: J.object({ name: J.string() }) });
-    expect(issuesOf(decoder.decode({ user: {} }))).toStrictEqual([
+    expect(issuesOf(decoder.decode({ user: { name: 1 } }))).toStrictEqual([
       {
         code: 'invalid_type',
-        message: 'undefined is not a valid string',
+        message: '1 is not a valid string',
         path: ['user', 'name'],
         expected: 'string',
-        received: undefined
+        received: 1
       }
     ]);
   });
@@ -215,17 +257,139 @@ describe('issue codes', () => {
   });
 });
 
-describe('oneOf issues that share a path', () => {
-  const joinedIssueOf = (decoders: J.Decoder<unknown>[], input: unknown) => {
-    const [summary, joined, ...others] = issuesOf(
-      J.oneOf<unknown>(decoders).decode(input)
-    );
-    expect(summary).toStrictEqual({
-      code: 'no_match',
-      message: `no alternative matched (tried ${decoders.length})`,
-      path: [],
-      received: input
+describe('missing_key', () => {
+  const missingKey = (key: string, expected: string): J.DecodingIssue => ({
+    code: 'missing_key',
+    message: `missing key, expected ${expected}`,
+    path: [key],
+    expected
+  });
+
+  it('is reported by every decoder that reads a key', () => {
+    const kinds = { a: J.object({}), b: J.object({}) };
+    for (const decoder of [
+      J.object({ kind: J.literals(['a', 'b']) }),
+      J.objectStrict({ kind: J.literals(['a', 'b']) }),
+      J.discriminatedUnion('kind', kinds)
+    ]) {
+      expect(issuesOf(decoder.decode({}))).toStrictEqual([
+        missingKey('kind', '"a", "b"')
+      ]);
+    }
+  });
+
+  it('is one issue with the accepted types when the field is a oneOf', () => {
+    const decoder = J.object({ id: J.oneOf([J.string(), J.number()]) });
+    expect(issuesOf(decoder.decode({}))).toStrictEqual([
+      missingKey('id', 'string or number')
+    ]);
+  });
+
+  it('has no expected when the decoder cannot describe the accepted value', () => {
+    const decoder = J.object({
+      id: J.oneOf([J.string(), J.fail('Ouch!')])
     });
+    expect(issuesOf(decoder.decode({}))).toStrictEqual([
+      { code: 'missing_key', message: 'missing key', path: ['id'] }
+    ]);
+  });
+
+  it('names the JSON key when fromKey makes it different from the property', () => {
+    const decoder = J.object({
+      firstName: { fromKey: 'first_name', decoder: J.string() }
+    });
+    expect(issuesOf(decoder.decode({ firstName: 'Marty' }))).toStrictEqual([
+      {
+        code: 'missing_key',
+        message: 'missing key "first_name", expected string',
+        path: ['firstName'],
+        expected: 'string'
+      }
+    ]);
+  });
+
+  it('is not used for a key with the value undefined', () => {
+    const decoder = J.object({ name: J.string() });
+    expect(issuesOf(decoder.decode({ name: undefined }))).toStrictEqual([
+      {
+        ...invalidType('undefined is not a valid string', 'string', undefined),
+        path: ['name']
+      }
+    ]);
+  });
+
+  it('does not replace a custom issue', () => {
+    const decoder = J.object({
+      tier: J.unknown().flatMap(() => J.fail('Expected a tier'))
+    });
+    expect(issuesOf(decoder.decode({}))).toStrictEqual([
+      J.customIssue('Expected a tier', ['tier'])
+    ]);
+  });
+});
+
+describe('the alternatives of a oneOf issue', () => {
+  const noMatchIssueOf = (decoder: J.Decoder<unknown>, input: unknown) => {
+    const [issue, ...others] = issuesOf(decoder.decode(input));
+    expect(issue.code).toBe('no_match');
+    expect(others).toEqual([]);
+    return issue;
+  };
+
+  it('have paths that start at the value that oneOf received', () => {
+    const product = J.oneOf([J.string(), J.object({ id: J.string() })]);
+    const decoder = J.object({ items: J.array(J.object({ product })) });
+    const issue = noMatchIssueOf(decoder, { items: [{ product: {} }] });
+    expect(issue.path).toEqual(['items', 0, 'product']);
+    expect(issue.alternatives?.map(({ path }) => path)).toEqual([[], ['id']]);
+  });
+
+  it('contain the alternatives of a nested oneOf that received the same value', () => {
+    const nested = J.oneOf([
+      J.oneOf([J.string(), J.number()]),
+      J.oneOf([J.boolean(), J.nullValue()])
+    ]);
+    const flat = J.oneOf([J.string(), J.number(), J.boolean(), J.nullValue()]);
+    expect(nested.decode({})).toStrictEqual(flat.decode({}));
+  });
+
+  it('join the alternatives of nested oneOf decoders that read the same key', () => {
+    const decoder = J.oneOf([
+      J.object({ id: J.oneOf([J.string(), J.number()]) }),
+      J.object({ id: J.boolean() })
+    ]);
+    const { alternatives } = noMatchIssueOf(decoder, { id: null });
+    const message =
+      'null is not a valid string or null is not a valid number or null is not a valid boolean';
+    expect(alternatives).toStrictEqual([
+      {
+        code: 'no_match',
+        message: `no alternative matched (${message})`,
+        path: ['id'],
+        expected: 'string or number or boolean',
+        received: null,
+        alternatives: [
+          invalidType(message, 'string or number or boolean', null)
+        ]
+      }
+    ]);
+  });
+
+  it('are complete when the message is cut', () => {
+    const decoder = J.oneOf([J.array(J.number()), J.nullValue()]);
+    const input = new Array(500).fill('x');
+    const issue = noMatchIssueOf(decoder, input);
+    expect(issue.message).toHaveLength(
+      'no alternative matched ('.length + 1000 + '...)'.length
+    );
+    expect(issue.alternatives).toHaveLength(501);
+  });
+});
+
+describe('oneOf failures that share a path', () => {
+  const joinedIssueOf = (decoders: J.Decoder<unknown>[], input: unknown) => {
+    const [issue] = issuesOf(J.oneOf<unknown>(decoders).decode(input));
+    const [joined, ...others] = issue.alternatives ?? [];
     expect(others).toEqual([]);
     return joined;
   };
@@ -272,8 +436,8 @@ describe('oneOf issues that share a path', () => {
   });
 
   it('stay unchanged when only one alternative reports them', () => {
-    const decoder = J.oneOf<unknown>([J.object({ id: J.string() })]);
-    expect(issuesOf(decoder.decode({ id: 1 }))[1]).toStrictEqual({
+    const decoders = [J.object({ id: J.string() })];
+    expect(joinedIssueOf(decoders, { id: 1 })).toStrictEqual({
       code: 'invalid_type',
       message: '1 is not a valid string',
       path: ['id'],

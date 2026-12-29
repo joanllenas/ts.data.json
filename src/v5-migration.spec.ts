@@ -46,6 +46,26 @@ describe('v5-migration -- rejected values are rendered differently', () => {
       { message: 'Unknown key "a\\"b" found in strict object', path: ['a"b'] }
     ]);
   });
+
+  it('has a new text for an absent key, an enum value and a oneOf', () => {
+    const decoder = JsonDecoder.object({
+      name: JsonDecoder.string(),
+      color: JsonDecoder.enumeration({ Red: 'red', Blue: 'blue' }),
+      product: JsonDecoder.oneOf([JsonDecoder.string(), JsonDecoder.object({})])
+    });
+    expectErrWithIssues(decoder.decode({ color: 'green', product: 5 }), [
+      { message: 'missing key, expected string', path: ['name'] },
+      {
+        message: 'must be one of "red", "blue", but got "green"',
+        path: ['color']
+      },
+      {
+        message:
+          'no alternative matched (5 is not a valid string or 5 is not a valid object)',
+        path: ['product']
+      }
+    ]);
+  });
 });
 
 describe('v5-migration -- discriminatedUnion rejects an object or array tag', () => {
@@ -91,12 +111,38 @@ describe('v5-migration -- issues have a code', () => {
     const result = JsonDecoder.string().decode(10n);
     const issues = result.ok ? [] : result.issues;
     expect(() => JSON.stringify(issues)).toThrow(TypeError);
-    const safeIssues = issues.map(({ code, message, path }) => ({
+    const safeIssues = issues.map(({ code, path, expected }) => ({
       code,
-      message,
-      path
+      path,
+      expected
     }));
     expect(JSON.parse(JSON.stringify(safeIssues))).toEqual(safeIssues);
+  });
+
+  it('oneOf() reports one issue with the failures in alternatives', () => {
+    const idDecoder = JsonDecoder.oneOf([
+      JsonDecoder.string(),
+      JsonDecoder.object({ id: JsonDecoder.string() })
+    ]);
+    const orderDecoder = JsonDecoder.object({ product: idDecoder });
+    expectErrWithIssues(orderDecoder.decode({ product: { id: 5 } }), [
+      {
+        code: 'no_match',
+        message:
+          'no alternative matched ({"id":5} is not a valid string; id: 5 is not a valid string)',
+        path: ['product'],
+        alternatives: [
+          expect.objectContaining({
+            message: '{"id":5} is not a valid string',
+            path: []
+          }),
+          expect.objectContaining({
+            message: '5 is not a valid string',
+            path: ['id']
+          })
+        ]
+      }
+    ]);
   });
 });
 
@@ -235,7 +281,7 @@ describe('v5-migration -- object decoders reject built-in types and read only ow
     const row = new Row();
     const nameDecoder = object({ name: string() });
     expectErrWithIssues(nameDecoder.decode(row), [
-      { message: 'undefined is not a valid string', path: ['name'] }
+      { message: 'missing key, expected string', path: ['name'] }
     ]);
     expectOk(nameDecoder.decode({ name: row.name }), { name: 'Marty' });
   });
@@ -275,7 +321,7 @@ describe('v5-migration -- enumeration() rejects the names of a numeric enum', ()
     const priorityDecoder = JsonDecoder.enumeration(Priority);
     expectOk(priorityDecoder.decode(1), Priority.Low);
     expectErrWithIssues(priorityDecoder.decode('Low'), [
-      { message: '"Low" is not a valid enum value', path: [] }
+      { message: 'must be one of 1, 2, but got "Low"', path: [] }
     ]);
   });
 
@@ -286,7 +332,7 @@ describe('v5-migration -- enumeration() rejects the names of a numeric enum', ()
     }).map(name => Priority[name]);
     expectOk(priorityNameDecoder.decode('Low'), Priority.Low);
     expectErrWithIssues(priorityNameDecoder.decode(1), [
-      { message: '1 is not a valid enum value', path: [] }
+      { message: 'must be one of "Low", "High", but got 1', path: [] }
     ]);
   });
 });
@@ -463,6 +509,15 @@ describe('v5-migration -- fallback() takes the decoder first', () => {
     const numberOrZero = JsonDecoder.fallback(JsonDecoder.number(), 0);
     expectOk(numberOrZero.decode(1), 1);
     expectOk(numberOrZero.decode('x'), 0);
+  });
+
+  it('a default value that is a function is called', () => {
+    const defaultFormatter = (value: number) => `${value}`;
+    const formatterDecoder = JsonDecoder.fail<typeof defaultFormatter>('');
+    expectOk(
+      JsonDecoder.fallback(formatterDecoder, () => defaultFormatter).decode(1),
+      defaultFormatter
+    );
   });
 
   it('the v4 order throws a TypeError', () => {

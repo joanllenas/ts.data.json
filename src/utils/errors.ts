@@ -2,6 +2,10 @@ import type { DecodingIssue } from './result';
 
 const MAX_RENDERED_LENGTH = 100;
 
+/** @internal */
+export const cutText = (text: string, maxLength: number): string =>
+  text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
+
 /**
  * Renders a value for an issue message. Never throws, and cuts the text at {@link MAX_RENDERED_LENGTH} characters.
  *
@@ -23,9 +27,7 @@ export const renderValue = (value: unknown): string => {
     // Circular, too deeply nested, contains a BigInt, or has a `toJSON` or getter that throws.
     rendered = typeof value;
   }
-  return rendered.length > MAX_RENDERED_LENGTH
-    ? `${rendered.slice(0, MAX_RENDERED_LENGTH)}...`
-    : rendered;
+  return cutText(rendered, MAX_RENDERED_LENGTH);
 };
 
 /** @internal */
