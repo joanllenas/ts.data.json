@@ -423,3 +423,14 @@ describe('v5-migration -- an optional field is an optional property', () => {
     });
   });
 });
+
+describe('v5-migration -- DecoderOutput is now FromDecoder', () => {
+  it('FromDecoder replaces it in both entry points', () => {
+    const idDecoder = JsonDecoder.number();
+    const miniIdDecoder = Mini.number();
+    const id: JsonDecoder.FromDecoder<typeof idDecoder> = 1;
+    const miniId: Mini.FromDecoder<typeof miniIdDecoder> = 1;
+    expectOk(idDecoder.decode(1), id);
+    expectOk(Mini.decode(miniIdDecoder, 1), miniId);
+  });
+});

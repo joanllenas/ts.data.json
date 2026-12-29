@@ -6,16 +6,9 @@
 
 import { Decoder } from '../core';
 import { allOfFn } from '../internal/schemas';
-import type { AllOfOutput, FromDecoder } from '../internal/types';
+import type { AllOfOutput } from '../internal/types';
 
 export type { AllOfOutput, UnionToIntersection } from '../internal/types';
-
-/**
- * Infers the decoder output type.
- *
- * @category Internal Types
- */
-export type DecoderOutput<D> = FromDecoder<D>;
 
 /**
  * A decoder that succeeds only if all provided decoders succeed, deep-merging

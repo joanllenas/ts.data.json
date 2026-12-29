@@ -4,9 +4,8 @@
  * @category Main entry point
  */
 
-import { Decoder } from '../core';
+import { Decoder, type FromDecoder } from '../core';
 import { oneOfFn } from '../internal/schemas';
-import type { DecoderOutput } from './all-of';
 
 /**
  * Decoder for a union of alternatives. Tries each decoder in order and returns
@@ -72,7 +71,7 @@ import type { DecoderOutput } from './all-of';
 export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
 export function oneOf<D extends readonly Decoder<unknown>[]>(
   decoders: D
-): Decoder<DecoderOutput<D[number]>>;
+): Decoder<FromDecoder<D[number]>>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
   return new Decoder<any>(oneOfFn(decoders.map(Decoder.toDecodeFn)));
 }

@@ -39,7 +39,6 @@ export { oneOf } from './schemas/one-of';
 export {
   allOf,
   type AllOfOutput,
-  type DecoderOutput,
   type UnionToIntersection
 } from './schemas/all-of';
 export { discriminatedUnion } from './schemas/discriminated-union';

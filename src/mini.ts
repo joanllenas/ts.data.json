@@ -109,13 +109,6 @@ export type {
  */
 export type Decoder<T> = (json: unknown) => Result<T>;
 
-/**
- * Infers the decoded type of a decoder.
- *
- * @category Internal Types
- */
-export type DecoderOutput<D> = FromDecoder<D>;
-
 // ---------------------------------------------------------------------------
 // Schema builders
 //
@@ -400,7 +393,7 @@ export function allOf<T extends readonly Decoder<unknown>[]>(
 export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
 export function oneOf<D extends readonly Decoder<unknown>[]>(
   decoders: D
-): Decoder<DecoderOutput<D[number]>>;
+): Decoder<FromDecoder<D[number]>>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
   return oneOfFn(decoders);
 }

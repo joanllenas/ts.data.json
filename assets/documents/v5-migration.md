@@ -24,6 +24,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [11. Input that v4 decoded incorrectly](#11-input-that-v4-decoded-incorrectly)
   - [12. A custom decoder receives unknown](#12-a-custom-decoder-receives-unknown)
   - [13. An optional field is an optional property](#13-an-optional-field-is-an-optional-property)
+  - [14. DecoderOutput is now FromDecoder](#14-decoderoutput-is-now-fromdecoder)
 
 TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted. Read section 13 too, because an absent key is now absent from the result.
 
@@ -429,4 +430,16 @@ const eventDecoder = JsonDecoder.object({
   endsAt: JsonDecoder.optional(JsonDecoder.string().map(text => new Date(text)))
 });
 // Decoder<{ endsAt?: Date }>
+```
+
+### 14. DecoderOutput is now FromDecoder
+
+v4 exported two names for the same type. v5 keeps only `FromDecoder`, in both entry points. If you use `DecoderOutput`, replace the name:
+
+```typescript
+// v4
+type User = JsonDecoder.DecoderOutput<typeof userDecoder>;
+
+// v5
+type User = JsonDecoder.FromDecoder<typeof userDecoder>;
 ```
