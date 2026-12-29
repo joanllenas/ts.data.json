@@ -33,7 +33,7 @@ const cases: Case[] = [
     name: 'number',
     main: () => J.number(),
     mini: () => M.number(),
-    inputs: [0, -1.5, '2', null, undefined, NaN]
+    inputs: [0, -1.5, '2', null, undefined, NaN, Infinity]
   },
   {
     name: 'boolean',

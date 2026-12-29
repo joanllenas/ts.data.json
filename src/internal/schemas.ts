@@ -25,6 +25,64 @@ import type { EmptyObject } from './types';
 export type { EmptyObject } from './types';
 
 // ---------------------------------------------------------------------------
+// Guards for object input
+// ---------------------------------------------------------------------------
+
+/**
+ * True for the input that object decoders accept. False for an array and for a built-in type such as `Date` or `Map` (#62).
+ *
+ * Does not require a plain object, because `process.env` and class instances are valid input.
+ * A null prototype is checked first, because a module namespace has its own tag.
+ */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (Object.getPrototypeOf(value) === null ||
+      Object.prototype.toString.call(value) === '[object Object]')
+  );
+}
+
+/** The issue for input that {@link isObject} rejects. */
+function objectError(received: unknown, expected: string): DecodingIssue[] {
+  const issues = primitiveError(received, expected);
+  const isBuiltIn =
+    typeof received === 'object' &&
+    received !== null &&
+    !Array.isArray(received) &&
+    !isObject(received);
+  if (!isBuiltIn) {
+    return issues;
+  }
+  // JSON renders a `Map` as `{}`, so the message shows the tag instead, such as `[object Map]`.
+  const tag = Object.prototype.toString.call(received);
+  return [{ ...issues[0], message: `${tag} is not a valid ${expected}` }];
+}
+
+/** Reads an own key. An inherited key, such as `toString`, is not part of the data. */
+function getOwn(source: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(source, key) ? source[key] : undefined;
+}
+
+/** Adds an own key. A plain assignment to `__proto__` replaces the prototype of the object instead. */
+function setOwn(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown
+): void {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+  } else {
+    target[key] = value;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Object field specs
 // ---------------------------------------------------------------------------
 
@@ -96,7 +154,7 @@ export function stringFn(): DecodeFn<string> {
 /** @internal */
 export function numberFn(): DecodeFn<number> {
   return (json: any) =>
-    typeof json === 'number' ? ok(json) : err(primitiveError(json, 'number'));
+    Number.isFinite(json) ? ok(json) : err(primitiveError(json, 'number'));
 }
 
 /** @internal */
@@ -183,9 +241,9 @@ export function enumerationFn<E>(enumObj: object): DecodeFn<E> {
 /** @internal */
 export function emptyObjectFn(): DecodeFn<EmptyObject> {
   return (json: any) =>
-    isNonArrayObject(json) && Object.keys(json).length === 0
-      ? ok<EmptyObject>(json)
-      : err<EmptyObject>(primitiveError(json, 'empty object'));
+    isObject(json) && Object.keys(json).length === 0
+      ? ok(json as EmptyObject)
+      : err(objectError(json, 'empty object'));
 }
 
 // ---------------------------------------------------------------------------
@@ -195,7 +253,7 @@ export function emptyObjectFn(): DecodeFn<EmptyObject> {
 /** @internal */
 export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
   return (json: any) => {
-    if (json instanceof Array) {
+    if (Array.isArray(json)) {
       const arr: Array<T> = [];
       const allIssues: DecodingIssue[] = [];
       for (let i = 0; i < json.length; i++) {
@@ -220,7 +278,7 @@ export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
 export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
   const expected = `${decoders.length} items`;
   return (json: any) => {
-    if (json instanceof Array) {
+    if (Array.isArray(json)) {
       if (json.length !== decoders.length) {
         return err([
           {
@@ -255,14 +313,14 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
 /** @internal */
 export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
   return (json: any) => {
-    if (isNonArrayObject(json)) {
+    if (isObject(json)) {
       const result: any = {};
       const allIssues: DecodingIssue[] = [];
       for (let i = 0; i < fields.length; i++) {
         const field = fields[i];
-        const r = field.decode(json[field.sourceKey]);
+        const r = field.decode(getOwn(json, field.sourceKey));
         if (r.ok) {
-          result[field.key] = r.value;
+          setOwn(result, field.key, r.value);
         } else {
           appendIssues(allIssues, prependPath(r.issues, field.key));
         }
@@ -272,7 +330,7 @@ export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
       }
       return ok<T>(result);
     } else {
-      return err<T>(primitiveError(json, 'object'));
+      return err<T>(objectError(json, 'object'));
     }
   };
 }
@@ -285,9 +343,9 @@ export function objectStrictFn<T>(
   // Both are already resolved in `sourceKey`, so the set is built once here rather than on every decode
   const allowedKeys = new Set<string>(fields.map(field => field.sourceKey));
   return (json: any) => {
-    if (isNonArrayObject(json)) {
+    if (isObject(json)) {
       const allIssues: DecodingIssue[] = [];
-      for (const key in json) {
+      for (const key of Object.keys(json)) {
         if (!allowedKeys.has(key)) {
           // No `received`: reading the value could run a getter that no decoder asked for.
           allIssues.push({
@@ -300,9 +358,9 @@ export function objectStrictFn<T>(
       const result: any = {};
       for (let i = 0; i < fields.length; i++) {
         const field = fields[i];
-        const r = field.decode(json[field.sourceKey]);
+        const r = field.decode(getOwn(json, field.sourceKey));
         if (r.ok) {
-          result[field.key] = r.value;
+          setOwn(result, field.key, r.value);
         } else {
           appendIssues(allIssues, prependPath(r.issues, field.key));
         }
@@ -312,7 +370,7 @@ export function objectStrictFn<T>(
       }
       return ok<T>(result);
     } else {
-      return err<T>(primitiveError(json, 'object'));
+      return err<T>(objectError(json, 'object'));
     }
   };
 }
@@ -320,17 +378,15 @@ export function objectStrictFn<T>(
 /** @internal */
 export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
   return (json: any) => {
-    if (isNonArrayObject(json)) {
+    if (isObject(json)) {
       const obj: { [K: string]: V } = {};
       const allIssues: DecodingIssue[] = [];
-      for (const key in json) {
-        if (Object.prototype.hasOwnProperty.call(json, key)) {
-          const result = decode(json[key]);
-          if (result.ok) {
-            obj[key] = result.value;
-          } else {
-            appendIssues(allIssues, prependPath(result.issues, key));
-          }
+      for (const key of Object.keys(json)) {
+        const result = decode(json[key]);
+        if (result.ok) {
+          setOwn(obj, key, result.value);
+        } else {
+          appendIssues(allIssues, prependPath(result.issues, key));
         }
       }
       if (allIssues.length > 0) {
@@ -338,7 +394,7 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
       }
       return ok<{ [K: string]: V }>(obj);
     } else {
-      return err<{ [K: string]: V }>(primitiveError(json, 'object'));
+      return err<{ [K: string]: V }>(objectError(json, 'object'));
     }
   };
 }
@@ -447,7 +503,7 @@ function joinAlternatives(issues: DecodingIssue[]): DecodingIssue {
 /** @internal */
 export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
   return (json: any) => {
-    const isObj = isPlainObject(json);
+    const isObj = isObject(json);
     // Each member receives the input with the earlier results applied, so it can still read keys that no earlier member declared.
     let memberInput = json;
     // The output is built from member results only, never from the input, so it cannot contain undeclared keys.
@@ -502,24 +558,22 @@ function deepMerge<
   for (const key in source) {
     if (Object.prototype.hasOwnProperty.call(source, key)) {
       const sourceValue = source[key];
-      const targetValue = target[key];
+      const targetValue = getOwn(target, key);
 
-      if (isPlainObject(sourceValue) && isPlainObject(targetValue)) {
-        result[key] = deepMerge({ target: targetValue, source: sourceValue });
-      } else {
-        result[key] = sourceValue;
-      }
+      setOwn(
+        result,
+        key,
+        isPlainObject(sourceValue) && isPlainObject(targetValue)
+          ? deepMerge({ target: targetValue, source: sourceValue })
+          : sourceValue
+      );
     }
   }
 
   return result as T & U;
 }
 
-// `typeof` returns 'object' for an array, but a JSON array is not a JSON object (#62).
-function isNonArrayObject(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
+// Used to merge results, where a class instance must stay as it is. For input, use `isObject`.
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -537,10 +591,10 @@ export function discriminatedUnionFn(
     .map(key => JSON.stringify(key))
     .join(', ');
   return (json: any) => {
-    if (!isNonArrayObject(json)) {
-      return err(primitiveError(json, 'object'));
+    if (!isObject(json)) {
+      return err(objectError(json, 'object'));
     }
-    const tag = json[discriminant];
+    const tag: any = getOwn(json, discriminant);
     // An object tag would be converted to a string. That can throw, and it makes `['circle']` match `circle`.
     const isObjectTag = Object(tag) === tag;
     if (isObjectTag || !Object.prototype.hasOwnProperty.call(mapping, tag)) {

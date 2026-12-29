@@ -18,6 +18,11 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [5. objectStrict adds the unknown key to the path](#5-objectstrict-adds-the-unknown-key-to-the-path)
   - [6. A Result is a plain object, not a class](#6-a-result-is-a-plain-object-not-a-class)
   - [7. parse() and decodePromise() produce a DecodingError](#7-parse-and-decodepromise-produce-a-decodingerror)
+  - [8. Object decoders reject built-in types and read only own keys](#8-object-decoders-reject-built-in-types-and-read-only-own-keys)
+  - [9. number() rejects NaN and Infinity](#9-number-rejects-nan-and-infinity)
+  - [10. Input that v4 decoded incorrectly](#10-input-that-v4-decoded-incorrectly)
+
+TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8 and 9 before you upgrade, because they reject input that v4 accepted.
 
 ## Breaking Changes
 
@@ -225,3 +230,74 @@ Most code needs no change. `instanceof Error` is still true, the format of `mess
 **If you compare `error.name`,** the value is now `'DecodingError'`, not `'Error'`. The text of `String(error)` and the first line of `error.stack` start with that name too.
 
 There are also two new functions, `formatIssue` and `formatIssues`. `formatIssues(result.issues)` returns the same text as `error.message`, so you do not need `parse()` only to get that text. See [Handling Results](basic-usage.md#handling-results).
+
+### 8. Object decoders reject built-in types and read only own keys
+
+This section is about `object`, `objectStrict`, `record`, `emptyObject` and `discriminatedUnion`.
+
+**They reject built-in types.** Examples are `Date`, `Map`, `Set`, `RegExp`, `Error`, `URL`, `Buffer`, and browser types such as `FormData`. In v4, `record` returned an empty object for them, so the wrong input was not reported.
+
+```typescript
+JsonDecoder.record(JsonDecoder.number()).decode(new Map([['a', 1]]));
+// v4: Ok({ value: {} })
+// v5: Err({ issues: [{ message: '[object Map] is not a valid object', path: [] }] })
+```
+
+They still accept the output of `JSON.parse`, object literals, objects without a prototype, class instances and `process.env`.
+
+If you need to decode a built-in type, convert it to an object first:
+
+```typescript
+settingsDecoder.decode(Object.fromEntries(map)); // also for FormData
+settingsDecoder.decode({ ...element.dataset });
+```
+
+**They read only own keys.** An inherited key is not part of the data:
+
+- `object`, `objectStrict` and `discriminatedUnion` read an inherited key as `undefined`. This includes a getter that a class declares.
+- `objectStrict` does not report an inherited key as unknown.
+
+```typescript
+class Row {
+  firstName = 'Marty';
+  get name() {
+    return this.firstName;
+  }
+}
+const row = new Row();
+const nameDecoder = JsonDecoder.object({ name: JsonDecoder.string() });
+
+nameDecoder.decode(row);
+// v4: Ok({ value: { name: 'Marty' } })
+// v5: Err({ issues: [{ message: 'undefined is not a valid string', path: ['name'] }] })
+
+nameDecoder.decode({ name: row.name }); // Ok({ value: { name: 'Marty' } })
+```
+
+### 9. number() rejects NaN and Infinity
+
+In v4, `number()` accepted `NaN`, `Infinity` and `-Infinity`. In v5 it accepts only finite numbers. JSON text can produce `Infinity`: `JSON.parse('1e999')` returns it.
+
+```typescript
+JsonDecoder.number().decode(NaN);
+// v4: Ok({ value: NaN })
+// v5: Err({ issues: [{ message: 'NaN is not a valid number', path: [] }] })
+```
+
+If you need these values, write a decoder that accepts them:
+
+```typescript
+const anyNumberDecoder = new JsonDecoder.Decoder<number>(json => (typeof json === 'number' ? JsonDecoder.ok(json) : JsonDecoder.err([JsonDecoder.customIssue('Expected a number')])));
+```
+
+### 10. Input that v4 decoded incorrectly
+
+These inputs now give the correct result. You need no change, unless your code depends on the old result.
+
+| Input                                                                       | v4                                                                      | v5                                      |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------- |
+| A `__proto__` key from `JSON.parse`                                         | The value became the prototype of the result                            | The value is a normal key of the result |
+| An array of another realm, such as an iframe, in `array` or `tuple`         | Rejected                                                                | Accepted                                |
+| `process.env`, a class instance or an object without a prototype in `allOf` | Each decoder after the first one received only the result of the others | Each decoder receives all keys          |
+
+If a result can contain a `__proto__` key, copy it with `{ ...result.value }`. `Object.assign` sets the prototype of the copy instead.

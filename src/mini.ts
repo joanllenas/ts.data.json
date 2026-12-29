@@ -139,7 +139,7 @@ export type UnionToIntersection<U> = UnionToIntersectionOf<U>;
 export const string: () => Decoder<string> = stringFn;
 
 /**
- * Decoder for `number` values.
+ * Decoder for finite `number` values. Rejects `NaN` and `Infinity`.
  *
  * @category Primitives
  * @function
@@ -299,6 +299,9 @@ const fieldsOf = <T>(decoders: DecoderObject<T>) =>
 
 /**
  * Decoder for objects with the given field decoders.
+ *
+ * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
+ * Reads only own keys, so an inherited key is `undefined`.
  *
  * @category Data Structures
  */

@@ -8,7 +8,7 @@ import { Decoder } from '../core';
 import { numberFn } from '../internal/schemas';
 
 /**
- * Decoder for `number` values.
+ * Decoder for finite `number` values. Rejects `NaN` and `Infinity`.
  *
  * @category Primitives
  * @returns A decoder that validates and returns number values

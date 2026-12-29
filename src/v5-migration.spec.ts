@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as JsonDecoder from './index';
-import { expectErrWithIssues, expectIssues } from '../test/assert-result';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // Mirrors assets/documents/v5-migration.md. Each `describe` is one section of the guide.
 
@@ -206,5 +210,67 @@ describe('v5-migration -- parse() and decodePromise() produce a DecodingError', 
     expect(result.ok ? '' : JsonDecoder.formatIssues(result.issues)).toBe(
       error.message
     );
+  });
+});
+
+describe('v5-migration -- object decoders reject built-in types and read only own keys', () => {
+  const { number, object, record, string } = JsonDecoder;
+
+  it('rejects a Map, and accepts it after a conversion', () => {
+    const map = new Map([['a', 1]]);
+    expectErrWithIssues(record(number()).decode(map), [
+      { message: '[object Map] is not a valid object', path: [] }
+    ]);
+    expectOk(record(number()).decode(Object.fromEntries(map)), { a: 1 });
+  });
+
+  it('does not read a getter that a class declares', () => {
+    class Row {
+      firstName = 'Marty';
+      get name() {
+        return this.firstName;
+      }
+    }
+    const row = new Row();
+    const nameDecoder = object({ name: string() });
+    expectErrWithIssues(nameDecoder.decode(row), [
+      { message: 'undefined is not a valid string', path: ['name'] }
+    ]);
+    expectOk(nameDecoder.decode({ name: row.name }), { name: 'Marty' });
+  });
+});
+
+describe('v5-migration -- number() rejects NaN and Infinity', () => {
+  it('rejects them, also when they come from JSON text', () => {
+    expectErrWithIssues(JsonDecoder.number().decode(NaN), [
+      { message: 'NaN is not a valid number', path: [] }
+    ]);
+    expectErrWithIssues(JsonDecoder.number().decode(JSON.parse('1e999')), [
+      { message: 'Infinity is not a valid number', path: [] }
+    ]);
+  });
+
+  it('the decoder of the guide accepts them', () => {
+    const anyNumberDecoder = new JsonDecoder.Decoder<number>(json =>
+      typeof json === 'number'
+        ? JsonDecoder.ok(json)
+        : JsonDecoder.err([JsonDecoder.customIssue('Expected a number')])
+    );
+    expectOk(anyNumberDecoder.decode(NaN), NaN);
+    expectOk(anyNumberDecoder.decode(Infinity), Infinity);
+    expectErrWithIssues(anyNumberDecoder.decode('1'), [
+      { message: 'Expected a number', path: [] }
+    ]);
+  });
+});
+
+// The three inputs of the table are covered in object-input.spec.ts and ts-data-json.spec.ts.
+describe('v5-migration -- input that v4 decoded incorrectly', () => {
+  it('a copy with spread keeps a "__proto__" key, and Object.assign does not', () => {
+    const json = JSON.parse('{ "__proto__": { "isAdmin": true } }');
+    const result = JsonDecoder.record(JsonDecoder.succeed()).decode(json);
+    const value = result.ok ? result.value : {};
+    expect(Object.keys({ ...value })).toEqual(['__proto__']);
+    expect(Object.keys(Object.assign({}, value))).toEqual([]);
   });
 });

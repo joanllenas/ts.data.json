@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
@@ -69,6 +70,22 @@ describe('json-decoder', () => {
         JsonDecoder.number().decode(undefined),
         primitiveError(undefined, tag)
       );
+    });
+    it('should fail if not finite', () => {
+      for (const [input, rendered] of [
+        [NaN, 'NaN'],
+        [Infinity, 'Infinity'],
+        [-Infinity, '-Infinity'],
+        [JSON.parse('1e999'), 'Infinity']
+      ]) {
+        expectErrWithIssues(JsonDecoder.number().decode(input), [
+          {
+            code: 'invalid_type',
+            message: `${rendered} is not a valid number`,
+            path: []
+          }
+        ]);
+      }
     });
   });
 
@@ -1005,6 +1022,20 @@ describe('json-decoder', () => {
 
   // array
   describe('array', () => {
+    it('should decode an array of another realm', () => {
+      const foreignArray = runInNewContext('[1, 2]');
+      expect(foreignArray).not.toBeInstanceOf(Array);
+      expectOk(
+        JsonDecoder.array(JsonDecoder.number()).decode(foreignArray),
+        [1, 2]
+      );
+      expectOk(
+        JsonDecoder.tuple([JsonDecoder.number(), JsonDecoder.number()]).decode(
+          foreignArray
+        ),
+        [1, 2]
+      );
+    });
     it('should decode a filled array', () => {
       expectOk(
         JsonDecoder.array<number>(JsonDecoder.number()).decode([1, 2, 3]),

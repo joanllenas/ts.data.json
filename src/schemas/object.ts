@@ -43,6 +43,9 @@ export type DecoderObject<T> = {
  * TypeScript property to a different JSON key via a `{ fromKey, decoder }`
  * entry in the `decoders` map.
  *
+ * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
+ * Reads only own keys, so an inherited key is `undefined`.
+ *
  * @category Data Structures
  * @param decoders Key/value pairs of decoders for each object field.
  * @returns A decoder that validates and returns objects matching the specified structure
