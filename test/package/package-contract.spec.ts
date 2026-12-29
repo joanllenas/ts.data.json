@@ -100,6 +100,23 @@ describe('published package contract', () => {
     }
   });
 
+  it('every source map contains its sources', () => {
+    // The package does not contain `src/`, so a map without `sourcesContent` refers to a missing file.
+    // TypeScript never adds `sourcesContent` to a declaration map, so `declarationMap` must stay off.
+    const dist = resolve(root, 'dist');
+    const maps = readdirSync(dist, {
+      recursive: true,
+      encoding: 'utf8'
+    }).filter(path => path.endsWith('.map'));
+    expect(maps.length).toBeGreaterThan(0);
+    expect(
+      maps.filter(path => {
+        const map = JSON.parse(readFileSync(resolve(dist, path), 'utf8'));
+        return map.sourcesContent?.length !== map.sources.length;
+      })
+    ).toEqual([]);
+  });
+
   it('publishes no declaration with the internal tag', () => {
     // `check:consumer` detects the opposite error, a tag on a type that a public signature uses.
     for (const tree of ['dist/types', 'dist/types-cjs']) {
