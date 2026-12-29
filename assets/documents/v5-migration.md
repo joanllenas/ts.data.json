@@ -142,6 +142,7 @@ The text of `message` changes for some inputs. This affects you only if you comp
 | `Symbol('id')`                   | `undefined`        | `Symbol(id)`                       |
 | A function                       | `undefined`        | `function`                         |
 | Text longer than 100 characters  | The complete text  | The first 100 characters and `...` |
+| More than 33 nested levels       | The complete text  | `"..."` for the inner levels       |
 | An `objectStrict` key with a `"` | The key, unescaped | The key, escaped                   |
 
 The 100-character limit applies to each rendered value, not to the complete message.

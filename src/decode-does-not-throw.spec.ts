@@ -102,10 +102,7 @@ const cases: Case[] = [
     name: 'JSON nested deeper than the call stack',
     ...string,
     input: () => parseNestedArray(100_000),
-    // `JSON.stringify` throws for this input in Node.js 24, but not in Node.js 26.
-    message: expect.stringMatching(
-      /^(object|\[{100}\.\.\.) is not a valid string$/
-    )
+    message: `${'['.repeat(34)}"..."${']'.repeat(34)} is not a valid string`
   },
   {
     name: 'a BigInt in nullValue',
@@ -354,6 +351,98 @@ describe('deep input with many wrong items', () => {
         received: 1
       });
     }
+  });
+});
+
+describe('the text of a rejected value', () => {
+  const textOf = (value: unknown): string => {
+    const result = J.nullValue().decode(value);
+    return result.ok
+      ? ''
+      : result.issues[0].message.replace(/ is not null$/, '');
+  };
+  const cut = (text: string): string =>
+    text.length > 100 ? `${text.slice(0, 100)}...` : text;
+
+  it.each<[string, unknown]>([
+    ['empty values', [{}, [], '']],
+    ['nested values', { a: [1, -0, 1.5, 1e21, true, null], b: { c: 'd' } }],
+    ['text that needs an escape', ['"', '\\', '\n', '\u2028', '\ud800', 'é']],
+    ['a key that needs an escape', { 'a"b\n': 1 }],
+    [
+      'values that JSON does not contain',
+      [undefined, () => 1, Symbol('a'), NaN]
+    ],
+    ['properties that JSON leaves out', { a: undefined, b: () => 1, c: 2 }],
+    ['an array with an empty position', [1, , 3]],
+    ['toJSON', { date: new Date(0), own: { toJSON: () => ({ x: 1 }) } }],
+    ['a property toJSON that is not a function', { toJSON: 1 }],
+    [
+      'a class instance',
+      new (class {
+        x = 1;
+      })()
+    ],
+    [
+      'a Map and an object without a prototype',
+      [new Map(), Object.create(null)]
+    ],
+    ['a text of 98 characters', 'x'.repeat(98)],
+    ['a text of 99 characters', 'x'.repeat(99)],
+    ['100 characters', [Array(49).fill(1)]],
+    ['101 characters', Array(50).fill(1)],
+    ['a long text in an object', { a: { b: 'x'.repeat(200) }, c: 1 }],
+    [
+      'a small value with many keys',
+      Object.fromEntries('abcdefghijklmnopqrst'.split('').map(key => [key, 1]))
+    ],
+    [
+      'a large value with many keys',
+      Object.fromEntries(
+        Array.from({ length: 500 }, (_, i) => [`k${i}`, { i }])
+      )
+    ],
+    ['a long key', { ['k'.repeat(200)]: 1 }],
+    ['many values after a long one', ['x'.repeat(95), 1, 2, 3, 4, 5]],
+    ['a pair of code units at the limit', ['x'.repeat(97) + '\u{1f600}']]
+  ])('is the start of its JSON text: %s', (_, value) => {
+    expect(textOf(value)).toBe(cut(JSON.stringify(value) ?? 'undefined'));
+  });
+
+  it('is complete for 33 nested levels, and shows a deeper value as "..."', () => {
+    const nest = (depth: number): unknown =>
+      JSON.parse('['.repeat(depth) + '1' + ']'.repeat(depth));
+    expect(textOf(nest(33))).toBe(JSON.stringify(nest(33)));
+    expect(textOf(nest(34))).toBe(`${'['.repeat(34)}"..."${']'.repeat(34)}`);
+  });
+
+  // `string()` rejects the value at each level. With the complete JSON text, this needs more time than the limit of the test runner.
+  it('is created in a short time for a large value in a recursive oneOf', () => {
+    const DEPTH = 1_000;
+    const KEY_COUNT = 20_000;
+    const main: J.Decoder<unknown> = J.oneOf<unknown>([
+      J.string(),
+      J.array(J.lazy(() => main)),
+      J.record(J.number())
+    ]);
+    const mini: M.Decoder<unknown> = M.oneOf<unknown>([
+      M.string(),
+      M.array(M.lazy(() => mini)),
+      M.record(M.number())
+    ]);
+    let input: unknown = Object.fromEntries([
+      // Not a function, so it must not select the complete JSON text.
+      ['toJSON', 0],
+      ...Array.from({ length: KEY_COUNT }, (_, index) => [
+        `key ${index}`,
+        index
+      ])
+    ]);
+    for (let level = 0; level < DEPTH; level++) {
+      input = [input];
+    }
+    expect(main.decode(input).ok).toBe(true);
+    expect(M.decode(mini, input).ok).toBe(true);
   });
 });
 
