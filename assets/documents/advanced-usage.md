@@ -275,6 +275,17 @@ const shapeDecoder = JsonDecoder.discriminatedUnion('type', {
 
 Now TypeScript reports a missing member and an unknown one. In `discriminatedUnion`, it also reports a variant whose literal is not a tag of the union, for example after you rename a tag. It does not report two variants in the wrong order, such as `circle: rectangleDecoder`.
 
+If each member of the union has exactly one tag, use a stricter type that reports the wrong order too:
+
+```typescript
+const shapeDecoder = JsonDecoder.discriminatedUnion('type', {
+  circle: circleDecoder,
+  rectangle: rectangleDecoder
+} satisfies { [Tag in Shape['type']]: JsonDecoder.Decoder<Extract<Shape, { type: Tag }>> });
+```
+
+Do not use the stricter type when one member has several tags, such as `{ status: 'none' | 'failed' }`. `Extract` gives `never` for these tags, so TypeScript rejects a correct decoder.
+
 ## Complex Transformations
 
 Transform decoded data into different structures:

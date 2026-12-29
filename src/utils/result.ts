@@ -58,7 +58,10 @@ export interface DecodingIssue {
    * An empty array means the failure is at the root level.
    */
   readonly path: ReadonlyArray<string | number>;
-  /** Describes the accepted value. Absent when the decoder cannot describe it. */
+  /**
+   * Describes the accepted value. Absent when the decoder cannot describe it.
+   * It is text for people and can change in any release, so compare `code` instead.
+   */
   readonly expected?: string;
   /** The rejected value itself, not a copy and not rendered as text. */
   readonly received?: unknown;

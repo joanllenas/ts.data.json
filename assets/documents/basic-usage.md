@@ -386,16 +386,16 @@ These functions convert issues to text:
 
 An issue has these fields:
 
-| Field          | Content                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------- |
-| `code`         | The kind of failure, such as `invalid_type` or `unknown_key`. It is stable across releases. |
-| `message`      | Text for people. It can change in any release.                                              |
-| `path`         | The keys and indexes from the root to the failing field.                                    |
-| `expected`     | A description of the accepted value, when the decoder has one.                              |
-| `received`     | The rejected value itself, when the decoder reports it.                                     |
-| `alternatives` | Why each alternative of a `oneOf` failed. Only an issue with the code `no_match` has it.    |
+| Field          | Content                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `code`         | The kind of failure, such as `invalid_type` or `unknown_key`. It is stable across releases.  |
+| `message`      | Text for people. It can change in any release.                                               |
+| `path`         | The keys and indexes from the root to the failing field.                                     |
+| `expected`     | A description of the accepted value, when the decoder has one. It can change in any release. |
+| `received`     | The rejected value itself, when the decoder reports it.                                      |
+| `alternatives` | Why each alternative of a `oneOf` failed. Only an issue with the code `no_match` has it.     |
 
-Compare `code` in your program, not `message`:
+Compare `code` in your program, not `message` or `expected`:
 
 ```typescript
 if (!result.ok) {

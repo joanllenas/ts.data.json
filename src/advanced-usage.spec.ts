@@ -455,6 +455,66 @@ describe('advanced-usage -- unions with missing members', () => {
       ).toBe(variants === unknownTag);
     }
   });
+
+  it('satisfies with Extract also reports two variants in the wrong order', () => {
+    type VariantByTag = {
+      [Tag in Shape['type']]: Decoder<Extract<Shape, { type: Tag }>>;
+    };
+    const shapeDecoder: Decoder<Shape> = JsonDecoder.discriminatedUnion(
+      'type',
+      {
+        circle: circleDecoder,
+        rectangle: rectangleDecoder
+      } satisfies VariantByTag
+    );
+    const circle = { type: 'circle', radius: 5 } as const;
+    expectOk(shapeDecoder.decode(circle), circle);
+
+    const wrongOrder = {
+      // @ts-expect-error the literal is a different tag of the union
+      circle: rectangleDecoder,
+      // @ts-expect-error the literal is a different tag of the union
+      rectangle: circleDecoder
+    } satisfies VariantByTag;
+    const decoder = JsonDecoder.discriminatedUnion('type', wrongOrder);
+    expect(decoder.decode(circle).ok).toBe(false);
+  });
+
+  it('satisfies with Extract rejects a correct decoder for a member with several tags', () => {
+    type Lookup =
+      | { status: 'found'; year: string }
+      | { status: 'none' | 'failed'; reason: string };
+    const foundDecoder = JsonDecoder.object({
+      status: JsonDecoder.literal('found'),
+      year: JsonDecoder.string()
+    });
+    const missingDecoder = JsonDecoder.object({
+      status: JsonDecoder.literals(['none', 'failed']),
+      reason: JsonDecoder.string()
+    });
+    const variants = {
+      found: foundDecoder,
+      none: missingDecoder,
+      failed: missingDecoder
+    } satisfies Record<Lookup['status'], Decoder<Lookup>>;
+    const extracted = {
+      found: foundDecoder,
+      // @ts-expect-error `Extract` gives `never` for this tag
+      none: missingDecoder,
+      // @ts-expect-error `Extract` gives `never` for this tag
+      failed: missingDecoder
+    } satisfies {
+      [Tag in Lookup['status']]: Decoder<Extract<Lookup, { status: Tag }>>;
+    };
+    const failed = { status: 'failed', reason: 'timeout' } as const;
+    for (const mapping of [variants, extracted]) {
+      const decoder: Decoder<Lookup> = JsonDecoder.discriminatedUnion(
+        'status',
+        mapping
+      );
+      expectOk(decoder.decode(failed), failed);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
