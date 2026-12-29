@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { customIssue, Decoder, err, FromDecoder, ok } from './index';
+import { customIssue, Decoder, err, type FromDecoder, ok } from './index';
 import { expectErrWithIssues, expectOk } from '../test/assert-result';
 
 // ---------------------------------------------------------------------------

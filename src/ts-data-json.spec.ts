@@ -3,7 +3,14 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Decoder, err, FromDecoder, ok, Result, unwrap } from './index';
+import {
+  Decoder,
+  err,
+  type FromDecoder,
+  ok,
+  type Result,
+  unwrap
+} from './index';
 import { primitiveError } from './utils/errors';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 import {

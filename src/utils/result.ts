@@ -261,7 +261,7 @@ export class DecodingError extends Error {
   // `received` can hold private data, or a value that makes `JSON.stringify` throw.
 
   /** Always `'DecodingError'`, also in minified code. */
-  get name(): 'DecodingError' {
+  override get name(): 'DecodingError' {
     return 'DecodingError';
   }
 

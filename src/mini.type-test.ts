@@ -33,7 +33,12 @@ export const classObjectInfers: Exact<
 
 // --- object: an optional() field is an optional property ----------------------
 
-type Profile = { id: number; age?: number; nickName?: string };
+// `| undefined` is necessary with `exactOptionalPropertyTypes`, because an input key with the value `undefined` stays in the result.
+type Profile = {
+  id: number;
+  age?: number | undefined;
+  nickName?: string | undefined;
+};
 
 export const classOptionalField = J.object({
   id: J.number(),
@@ -120,7 +125,11 @@ export const miniRequiredKey: M.Decoder<WithRequiredKey> = M.object({
 });
 
 // The type of the variable still reaches the callbacks and the constants.
-type Theme = { mode: 'dark' | 'light'; tags: string[]; accent?: 'red' };
+type Theme = {
+  mode: 'dark' | 'light';
+  tags: string[];
+  accent?: 'red' | undefined;
+};
 export const classAnnotated: J.Decoder<Theme> = J.object({
   mode: J.string().map(text => (text === 'dark' ? 'dark' : 'light')),
   tags: J.constant([]),
@@ -133,7 +142,7 @@ export const miniAnnotated: M.Decoder<Theme> = M.object({
 });
 
 // In a generic function, TypeScript must still resolve the type of the object.
-type Page<T> = { items: T[]; first: T; next?: T };
+type Page<T> = { items: T[]; first: T; next?: T | undefined };
 export const classGeneric = <T>(item: J.Decoder<T>): J.Decoder<Page<T>> =>
   J.object({ items: J.array(item), first: item, next: J.optional(item) });
 export const miniGeneric = <T>(item: M.Decoder<T>): M.Decoder<Page<T>> =>
