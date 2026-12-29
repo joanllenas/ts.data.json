@@ -29,6 +29,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [16. fallback() takes the decoder first](#16-fallback-takes-the-decoder-first)
   - [17. oneOf(), fail() and err() have more precise types](#17-oneof-fail-and-err-have-more-precise-types)
   - [18. null() and undefined() are removed](#18-null-and-undefined-are-removed)
+  - [19. Node.js 20.19 and TypeScript 5.7 are the minimum versions](#19-nodejs-2019-and-typescript-57-are-the-minimum-versions)
 
 TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted. Read section 13 too, because an absent key is now absent from the result.
 
@@ -533,3 +534,10 @@ These two names were deprecated in v4. Only the names change:
 | `JsonDecoder.undefined()` | `JsonDecoder.undefinedValue()` |
 
 `ts.data.json/mini` does not change, because it has only the new names since 4.3.0.
+
+### 19. Node.js 20.19 and TypeScript 5.7 are the minimum versions
+
+v4 did not state minimum versions.
+
+- **Node.js:** `package.json` now declares 20.19 or later. When you install the package with an earlier version, npm shows a warning, and some other package managers stop with an error.
+- **TypeScript:** 4.4 already needed 5.7. In an ES module project with `moduleResolution: nodenext`, an earlier version does not find the decoders. It reports errors such as `Property 'object' does not exist`.

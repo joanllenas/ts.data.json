@@ -8,6 +8,11 @@ group: Documents
 
 `ts.data.json` helps you validate JSON data at runtime with compile-time type safety. This guide will show you how to use the library effectively.
 
+## Requirements
+
+- **TypeScript 5.7 or later**.
+- **Node.js 20.19 or later**, if you use Node.js.
+
 ## Simple Types
 
 Let's start with the basics. Here's how to decode simple JSON values:
