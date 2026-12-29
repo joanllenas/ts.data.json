@@ -22,6 +22,9 @@ import type { DecodeFn } from '../internal/runtime';
  * variants are objects sharing a literal "tag" field (`kind`, `type`, `status`,
  * etc...). It gives precise, single-variant errors that `oneOf` cannot.
  *
+ * TypeScript does not report a missing tag when you assign the result to the decoder of a larger union.
+ * It also does not compare a key of `mapping` with the literal in its variant.
+ *
  * @category Utils
  * @param discriminant The name of the field that holds the tag value.
  * @param mapping An object mapping each tag value to its variant decoder.

@@ -247,7 +247,7 @@ describe('json-decoder', () => {
         {
           message: 'must be one of 1, 2, "none", but got "Low"',
           path: [],
-          expected: '1, 2, "none"'
+          expected: 'one of 1, 2, "none"'
         }
       ]);
     });

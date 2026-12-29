@@ -119,7 +119,7 @@ const cases: Case[] = [
         code: 'invalid_enum_value',
         message: 'must be one of "red", "blue", but got "green"',
         path: [],
-        expected: '"red", "blue"',
+        expected: 'one of "red", "blue"',
         received: 'green'
       }
     ]
@@ -134,7 +134,7 @@ const cases: Case[] = [
         code: 'invalid_literal',
         message: 'must be one of "a", 1, null, but got "b"',
         path: [],
-        expected: '"a", 1, null',
+        expected: 'one of "a", 1, null',
         received: 'b'
       }
     ]
@@ -203,7 +203,7 @@ const cases: Case[] = [
         code: 'invalid_tag',
         message: '"kind" must be one of "a", "b", but got "c"',
         path: ['kind'],
-        expected: '"a", "b"',
+        expected: 'one of "a", "b"',
         received: 'c'
       }
     ]
@@ -273,7 +273,7 @@ describe('missing_key', () => {
       J.discriminatedUnion('kind', kinds)
     ]) {
       expect(issuesOf(decoder.decode({}))).toStrictEqual([
-        missingKey('kind', '"a", "b"')
+        missingKey('kind', 'one of "a", "b"')
       ]);
     }
   });
@@ -325,6 +325,28 @@ describe('missing_key', () => {
     expect(issuesOf(decoder.decode({}))).toStrictEqual([
       J.customIssue('Expected a tier', ['tier'])
     ]);
+  });
+});
+
+describe('a long list of accepted values', () => {
+  const values = Array.from({ length: 500 }, (_, index) => `value ${index}`);
+  const variants = Object.fromEntries(
+    values.map(value => [value, J.object({})])
+  );
+  const expectedLength = 'one of '.length + 1000 + '...'.length;
+
+  it.each([
+    ['literals', J.literals(values), 'x'],
+    ['enumeration', J.enumeration(Object.fromEntries(values.entries())), 'x'],
+    [
+      'discriminatedUnion',
+      J.discriminatedUnion('kind', variants),
+      { kind: 'x' }
+    ]
+  ])('is cut in the issue of %s', (_, decoder, input) => {
+    const [issue] = issuesOf(decoder.decode(input));
+    expect(issue.expected).toHaveLength(expectedLength);
+    expect(issue.message).toContain(`must be ${issue.expected}, but got "x"`);
   });
 });
 

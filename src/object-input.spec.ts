@@ -182,7 +182,7 @@ describe('object decoders read own keys only', () => {
       M.discriminatedUnion('kind', { a: M.object({}) })
     )) {
       expectErrWithIssues(decode(inherited), [
-        { message: 'missing key, expected "a"', path: ['kind'] }
+        { message: 'missing key, expected one of "a"', path: ['kind'] }
       ]);
     }
   });

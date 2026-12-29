@@ -13,6 +13,9 @@ import type { OptionalMark } from '../internal/types';
  *
  * It is a `Decoder<T | undefined>`. The `~optional` property exists only in the types.
  *
+ * If the inner decoder is a `Decoder<T | undefined>`, write `OptionalDecoder<T | undefined>`.
+ * TypeScript does not accept it as an `OptionalDecoder<T>`.
+ *
  * @category Internal Types
  */
 export interface OptionalDecoder<T>

@@ -13,6 +13,8 @@ import { literalsFn } from '../internal/schemas';
  * Prefer it over {@link oneOf} with a {@link literal} for each value, because its message names all the accepted values once.
  * For a TypeScript `enum`, use {@link enumeration}.
  *
+ * TypeScript does not report a missing value when you assign the result to the decoder of a larger union.
+ *
  * @category Utils
  * @param values The accepted values. An array declared with `as const` works too.
  * @returns A decoder that only accepts the given values

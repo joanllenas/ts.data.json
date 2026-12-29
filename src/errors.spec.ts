@@ -467,7 +467,7 @@ describe('discriminatedUnion - complex combinations and nesting', () => {
   it('3. reports the expected tags when the discriminant is missing', () => {
     expectErrWithIssues(shape.decode({ radius: 5 }), [
       {
-        message: 'missing key, expected "circle", "square"',
+        message: 'missing key, expected one of "circle", "square"',
         path: ['kind']
       }
     ]);

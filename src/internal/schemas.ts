@@ -250,19 +250,28 @@ function enumValues(enumObj: Readonly<Record<string, unknown>>): Set<unknown> {
   return values;
 }
 
+/** The maximum length of a list inside a message: the accepted values, or the failures of a `oneOf`. */
+const MAX_LIST_LENGTH = 1000;
+
+/** The `expected` text of a decoder that accepts a list of values, such as `one of "a", "b"`. */
+function oneOfValues(values: Iterable<unknown>): string {
+  const list = Array.from(values, renderValue).join(', ');
+  return `one of ${cutText(list, MAX_LIST_LENGTH)}`;
+}
+
 /** Accepts any of `values`. `code` tells `enumeration` and `literals` apart. */
 function memberFn<T>(
   values: ReadonlySet<unknown>,
   code: DecodingIssueCode
 ): DecodeFn<T> {
-  const expected = Array.from(values, renderValue).join(', ');
+  const expected = oneOfValues(values);
   return (json: unknown) =>
     values.has(json)
       ? ok<T>(json as T)
       : err<T>([
           {
             code,
-            message: `must be one of ${expected}, but got ${renderValue(json)}`,
+            message: `must be ${expected}, but got ${renderValue(json)}`,
             path: [],
             expected,
             received: json
@@ -543,8 +552,6 @@ export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
   };
 }
 
-const MAX_ALTERNATIVES_LENGTH = 1000;
-
 /**
  * The only issue of a `oneOf` that fails, because one wrong value is one problem.
  *
@@ -563,7 +570,7 @@ function noMatchIssue(
   const failures =
     alternatives.length === 0
       ? ''
-      : ` (${cutText(formatIssues(alternatives), MAX_ALTERNATIVES_LENGTH)})`;
+      : ` (${cutText(formatIssues(alternatives), MAX_LIST_LENGTH)})`;
   return {
     code: 'no_match',
     message: `no alternative matched${failures}`,
@@ -729,9 +736,7 @@ export function discriminatedUnionFn(
   discriminant: string,
   mapping: Record<string, DecodeFn<any>>
 ): DecodeFn<any> {
-  const expected = Object.keys(mapping)
-    .map(key => JSON.stringify(key))
-    .join(', ');
+  const expected = oneOfValues(Object.keys(mapping));
   return (json: unknown) => {
     if (!isObject(json)) {
       return err(objectError(json, 'object'));
@@ -748,7 +753,7 @@ export function discriminatedUnionFn(
       return err([
         {
           code: 'invalid_tag',
-          message: `"${discriminant}" must be one of ${expected}, but got ${renderValue(tag)}`,
+          message: `"${discriminant}" must be ${expected}, but got ${renderValue(tag)}`,
           path: [discriminant],
           expected,
           received: tag

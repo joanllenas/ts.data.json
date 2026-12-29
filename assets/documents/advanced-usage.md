@@ -67,6 +67,23 @@ ageDecoder.decode(25); // Ok({ value: 25 })
 ageDecoder.decode(200); // Err({ issues: [{ message: 'Age must be between 0 and 120, got: 200', path: [] }] })
 ```
 
+### Type guard decoder
+
+If you already have a type guard, use it to create a decoder:
+
+```typescript
+function guard<T>(isValid: (value: unknown) => value is T, expected: string): JsonDecoder.Decoder<T> {
+  return JsonDecoder.unknown().flatMap(value => (isValid(value) ? JsonDecoder.constant(value) : JsonDecoder.fail(`not a valid ${expected}`)));
+}
+
+type Tier = 'free' | 'pro';
+const isTier = (value: unknown): value is Tier => value === 'free' || value === 'pro';
+
+const tierDecoder = guard(isTier, 'tier'); // Decoder<Tier>
+tierDecoder.decode('pro'); // Ok({ value: 'pro' })
+tierDecoder.decode('gold'); // Err({ issues: [{ message: 'not a valid tier', path: [] }] })
+```
+
 ### Compare two fields
 
 `fail` also accepts a list of issues. Use `customIssue` to set the path of the failing field.
@@ -152,6 +169,7 @@ For composite types, pick the combinator that matches the shape:
 | To merge several object decoders (intersection / `A & B`) | `allOf([a, b, …])`                  |
 | A value that may be `null`                                | `nullable(decoder)`                 |
 | A value that may be `undefined`                           | `optional(decoder)`                 |
+| A field that can be `null` or absent                      | `optional(nullable(decoder))`       |
 
 `oneOf` is the general union: it returns the first match and, on failure, reports every
 alternative. Prefer `nullable`/`optional` over `oneOf([x, null])`/`oneOf([x, undefined])`.
@@ -225,6 +243,37 @@ shapeDecoder.decode({ type: 'circle', radius: 'big' });
 shapeDecoder.decode({ type: 'triangle' });
 // Err -> type: "type" must be one of "circle", "rectangle", but got "triangle"
 ```
+
+### Unions With Missing Members
+
+A decoder that accepts less than its type compiles:
+
+```typescript
+type Severity = 'error' | 'warning';
+
+// Compiles, but rejects 'warning'
+const severityDecoder: JsonDecoder.Decoder<Severity> = JsonDecoder.literals(['error']);
+```
+
+A `Decoder<'error'>` is assignable to a `Decoder<'error' | 'warning'>`, because each value that it produces is a `Severity`. For the same reason, TypeScript does not report a missing tag in `discriminatedUnion`, or a field of `object<User>({ ... })` with a decoder that accepts too little. It does report a field that has no decoder.
+
+If you can, get the type from the decoder with `FromDecoder`, or from an array declared with `as const`. Then the type and the decoder always match.
+
+If the type already exists, use `satisfies` to require one entry for each member:
+
+```typescript
+const severityDecoder = JsonDecoder.enumeration({
+  error: 'error',
+  warning: 'warning'
+} satisfies { [Member in Severity]: Member });
+
+const shapeDecoder = JsonDecoder.discriminatedUnion('type', {
+  circle: circleDecoder,
+  rectangle: rectangleDecoder
+} satisfies Record<Shape['type'], JsonDecoder.Decoder<Shape>>);
+```
+
+Now TypeScript reports a missing member and an unknown one. In `discriminatedUnion`, it also reports a variant whose literal is not a tag of the union, for example after you rename a tag. It does not report two variants in the wrong order, such as `circle: rectangleDecoder`.
 
 ## Complex Transformations
 

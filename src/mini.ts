@@ -203,6 +203,8 @@ export const literal: <const T>(value: T) => Decoder<T> = literalFn;
  * Prefer it over {@link oneOf} with a {@link literal} for each value, because its message names all the accepted values once.
  * For a TypeScript `enum`, use {@link enumeration}.
  *
+ * TypeScript does not report a missing value when you assign the result to the decoder of a larger union.
+ *
  * @category Utils
  * @function
  *
@@ -258,6 +260,9 @@ export const record: <V>(decoder: Decoder<V>) => Decoder<{ [K: string]: V }> =
  *
  * It is a `Decoder<T | undefined>`. The `~optional` property exists only in the types.
  *
+ * If the inner decoder is a `Decoder<T | undefined>`, write `OptionalDecoder<T | undefined>`.
+ * TypeScript does not accept it as an `OptionalDecoder<T>`.
+ *
  * @category Internal Types
  */
 export interface OptionalDecoder<T> extends OptionalMark {
@@ -290,6 +295,9 @@ export const nullable: <T>(decoder: Decoder<T>) => Decoder<T | null> =
  *
  * `defaultValue` can also be a function that receives the issues and returns the value.
  * Use a function to log the issues, or to create a new array or object for each failure.
+ *
+ * In the issues that a function receives, the path starts at the value that `fallback` received, not at the root.
+ * When the key of the field is absent, that value is `undefined`, so the code is not `missing_key`.
  *
  * @category Utils
  * @function
@@ -339,6 +347,7 @@ const fieldsOf = <T>(decoders: DecoderObject<T>) =>
  *
  * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
  * Reads only own keys, so an inherited key is `undefined`.
+ * Drops the keys that have no decoder. Use {@link objectStrict} to reject them.
  *
  * The output type is inferred from the decoders. A field with {@link optional} becomes an optional property.
  * Pass an explicit type argument to state the output type instead.
@@ -442,6 +451,9 @@ export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
 
 /**
  * Decoder for tagged (discriminated) unions.
+ *
+ * TypeScript does not report a missing tag when you assign the result to the decoder of a larger union.
+ * It also does not compare a key of `mapping` with the literal in its variant.
  *
  * @category Utils
  */

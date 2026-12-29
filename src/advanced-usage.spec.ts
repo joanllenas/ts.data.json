@@ -89,6 +89,34 @@ describe('advanced-usage -- custom decoders', () => {
     });
   });
 
+  describe('type guard decoder', () => {
+    function guard<T>(
+      isValid: (value: unknown) => value is T,
+      expected: string
+    ): Decoder<T> {
+      return JsonDecoder.unknown().flatMap(value =>
+        isValid(value)
+          ? JsonDecoder.constant(value)
+          : JsonDecoder.fail(`not a valid ${expected}`)
+      );
+    }
+
+    type Tier = 'free' | 'pro';
+    const isTier = (value: unknown): value is Tier =>
+      value === 'free' || value === 'pro';
+    const tierDecoder = guard(isTier, 'tier');
+
+    it('decodes a value that the guard accepts', () => {
+      expectOk(tierDecoder.decode('pro'), 'pro');
+    });
+
+    it('fails for a value that the guard rejects', () => {
+      expectErrWithIssues(tierDecoder.decode('gold'), [
+        { message: 'not a valid tier', path: [] }
+      ]);
+    });
+  });
+
   describe('compare two fields', () => {
     const signUpDecoder = JsonDecoder.object({
       password: JsonDecoder.string(),
@@ -337,6 +365,95 @@ describe('advanced-usage -- union types and type discrimination', () => {
         path: ['type']
       }
     ]);
+  });
+});
+
+describe('advanced-usage -- unions with missing members', () => {
+  type Severity = 'error' | 'warning';
+  type Shape =
+    | { type: 'circle'; radius: number }
+    | { type: 'rectangle'; width: number; height: number };
+
+  const circleDecoder = JsonDecoder.object({
+    type: JsonDecoder.literal('circle'),
+    radius: JsonDecoder.number()
+  });
+  const rectangleDecoder = JsonDecoder.object({
+    type: JsonDecoder.literal('rectangle'),
+    width: JsonDecoder.number(),
+    height: JsonDecoder.number()
+  });
+
+  it('a decoder with a missing member compiles', () => {
+    const severityDecoder: Decoder<Severity> = JsonDecoder.literals(['error']);
+    const shapeDecoder: Decoder<Shape> = JsonDecoder.discriminatedUnion(
+      'type',
+      { circle: circleDecoder }
+    );
+    expect(severityDecoder.decode('warning').ok).toBe(false);
+    expect(
+      shapeDecoder.decode({ type: 'rectangle', width: 1, height: 2 }).ok
+    ).toBe(false);
+  });
+
+  it('satisfies requires each member of a union of strings', () => {
+    const severityDecoder: Decoder<Severity> = JsonDecoder.enumeration({
+      error: 'error',
+      warning: 'warning'
+    } satisfies { [Member in Severity]: Member });
+    expectOk(severityDecoder.decode('error'), 'error');
+    expectOk(severityDecoder.decode('warning'), 'warning');
+
+    // @ts-expect-error `warning` is missing
+    const incomplete = { error: 'error' } satisfies {
+      [Member in Severity]: Member;
+    };
+    expect(JsonDecoder.enumeration(incomplete).decode('warning').ok).toBe(
+      false
+    );
+  });
+
+  it('satisfies requires each tag of a discriminated union', () => {
+    type Variants = Record<Shape['type'], Decoder<Shape>>;
+    const shapeDecoder: Decoder<Shape> = JsonDecoder.discriminatedUnion(
+      'type',
+      {
+        circle: circleDecoder,
+        rectangle: rectangleDecoder
+      } satisfies Variants
+    );
+    const circle = { type: 'circle', radius: 5 } as const;
+    expectOk(shapeDecoder.decode(circle), circle);
+
+    // @ts-expect-error `rectangle` is missing
+    const incomplete = { circle: circleDecoder } satisfies Variants;
+    const unknownTag = {
+      circle: circleDecoder,
+      rectangle: rectangleDecoder,
+      // @ts-expect-error `square` is not a tag of the union
+      square: rectangleDecoder
+    } satisfies Variants;
+    const renamedTag = {
+      // @ts-expect-error the literal is not a tag of the union
+      circle: JsonDecoder.object({
+        type: JsonDecoder.literal('round'),
+        radius: JsonDecoder.number()
+      }),
+      rectangle: rectangleDecoder
+    } satisfies Variants;
+    // TypeScript does not report this one.
+    const wrongOrder = {
+      circle: rectangleDecoder,
+      rectangle: circleDecoder
+    } satisfies Variants;
+
+    for (const variants of [incomplete, unknownTag, renamedTag, wrongOrder]) {
+      const decoder = JsonDecoder.discriminatedUnion('type', variants);
+      expect(
+        decoder.decode({ type: 'rectangle', width: 1, height: 2 }).ok &&
+          decoder.decode(circle).ok
+      ).toBe(variants === unknownTag);
+    }
   });
 });
 

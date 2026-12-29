@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
 import type { FromDecoder } from './index';
@@ -153,6 +153,11 @@ describe('basic-usage -- object decoding', () => {
     );
   });
 
+  it('drops the keys that have no decoder', () => {
+    const user = { id: 1, name: 'John Doe', email: 'john@example.com' };
+    expectOk(userDecoder.decode({ ...user, theme: 'dark' }), user);
+  });
+
   it('accumulates all field errors and reports them together', () => {
     expectErrWithIssues(
       userDecoder.decode({
@@ -175,6 +180,44 @@ describe('basic-usage -- object decoding', () => {
         email: 'john@example.com'
       })
     ).rejects.toThrow('id: "not-a-number" is not a valid number');
+  });
+});
+
+describe('basic-usage -- fields that can be null or absent', () => {
+  const nullish = <T>(decoder: JsonDecoder.Decoder<T>) =>
+    JsonDecoder.optional(
+      JsonDecoder.nullable(decoder).map(value => value ?? undefined)
+    );
+  const profileDecoder = JsonDecoder.object({
+    nickname: nullish(JsonDecoder.string())
+  });
+
+  it('accepts null and an absent key, and makes the property optional', () => {
+    const empty: FromDecoder<typeof profileDecoder> = {};
+    expectOk(profileDecoder.decode({}), empty);
+    expectOk(profileDecoder.decode({ nickname: null }), {
+      nickname: undefined
+    });
+    expectOk(profileDecoder.decode({ nickname: 'Doc' }), { nickname: 'Doc' });
+  });
+
+  it('rejects a value of the wrong type', () => {
+    expectErrWithIssues(profileDecoder.decode({ nickname: 5 }), [
+      { message: '5 is not a valid string', path: ['nickname'] }
+    ]);
+  });
+
+  it('optional and nullable alone accept only one of the two', () => {
+    const onlyOptional = JsonDecoder.object({
+      nickname: JsonDecoder.optional(JsonDecoder.string())
+    });
+    const onlyNullable = JsonDecoder.object({
+      nickname: JsonDecoder.nullable(JsonDecoder.string())
+    });
+    expect(onlyOptional.decode({}).ok).toBe(true);
+    expect(onlyOptional.decode({ nickname: null }).ok).toBe(false);
+    expect(onlyNullable.decode({}).ok).toBe(false);
+    expect(onlyNullable.decode({ nickname: null }).ok).toBe(true);
   });
 });
 
@@ -339,6 +382,75 @@ describe('basic-usage -- error recovery', () => {
     expect(tagsDecoder.parse(1)).toBe(tagsDecoder.parse(2));
   });
 
+  it('the issues of the function do not name the field, and never have the code missing_key', () => {
+    const received: JsonDecoder.DecodingIssue[] = [];
+    const decoder = JsonDecoder.object({
+      theme: JsonDecoder.fallback(JsonDecoder.string(), issues => {
+        received.push(...issues);
+        return 'dark';
+      })
+    });
+    expectOk(decoder.decode({ theme: 5 }), { theme: 'dark' });
+    expectOk(decoder.decode({}), { theme: 'dark' });
+    expectIssues(received, [
+      { code: 'invalid_type', message: '5 is not a valid string', path: [] },
+      {
+        code: 'invalid_type',
+        message: 'undefined is not a valid string',
+        path: []
+      }
+    ]);
+  });
+
+  it('optional outside a fallback to undefined makes the property optional', () => {
+    const lenient = <T>(decoder: JsonDecoder.Decoder<T>) =>
+      JsonDecoder.optional(JsonDecoder.fallback(decoder, undefined));
+    const settingsDecoder = JsonDecoder.object({
+      theme: lenient(JsonDecoder.string())
+    });
+    const empty: FromDecoder<typeof settingsDecoder> = {};
+    expectOk(settingsDecoder.decode({}), empty);
+    expectOk(settingsDecoder.decode({ theme: 5 }), { theme: undefined });
+
+    const requiredDecoder = JsonDecoder.object({
+      theme: JsonDecoder.fallback(JsonDecoder.string(), undefined)
+    });
+    // @ts-expect-error without `optional`, the property is required
+    const missingTheme: FromDecoder<typeof requiredDecoder> = {};
+    expectOk(requiredDecoder.decode({}), missingTheme);
+  });
+
+  it('keeps the valid items of an array and logs the others', () => {
+    function validItemsOf<T>(
+      decoder: JsonDecoder.Decoder<T>
+    ): JsonDecoder.Decoder<T[]> {
+      return JsonDecoder.array(JsonDecoder.unknown()).map(items =>
+        items.flatMap((item, index) => {
+          const result = decoder.decode(item);
+          if (result.ok) {
+            return [result.value];
+          }
+          console.warn(
+            `Item ${index} is not valid: ${JsonDecoder.formatIssues(result.issues)}`
+          );
+          return [];
+        })
+      );
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expectOk(validItemsOf(JsonDecoder.number()).decode([1, 'x', 2]), [1, 2]);
+      expect(warn.mock.calls).toEqual([
+        ['Item 1 is not valid: "x" is not a valid number']
+      ]);
+      // `flatMap` must not flatten an item that is an array.
+      const pairs = validItemsOf(JsonDecoder.array(JsonDecoder.number()));
+      expectOk(pairs.decode([[1, 2], [3]]), [[1, 2], [3]]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   describe('oneOf with literal and constant fallback', () => {
     const statusDecoder = JsonDecoder.oneOf([
       JsonDecoder.literal('active'),
@@ -428,7 +540,18 @@ describe('basic-usage -- handling results', () => {
     }
   });
 
-  it('code, path and expected do not contain the rejected value', () => {
+  it('withoutValues removes the rejected value and keeps the reason', () => {
+    const withoutValues = ({
+      code,
+      path,
+      expected,
+      alternatives
+    }: JsonDecoder.DecodingIssue): object => ({
+      code,
+      path,
+      expected,
+      alternatives: alternatives?.map(withoutValues)
+    });
     const tokenDecoder = JsonDecoder.object({
       id: JsonDecoder.number(),
       token: JsonDecoder.oneOf([
@@ -439,14 +562,21 @@ describe('basic-usage -- handling results', () => {
     });
     const result = tokenDecoder.decode({ id: 'secret', token: ['secret'] });
     const issues = result.ok ? [] : result.issues;
-    const safeIssues = issues.map(({ code, path, expected }) => ({
-      code,
-      path,
-      expected
-    }));
+    const safeIssues = issues.map(withoutValues);
     expect(safeIssues).toMatchObject([
       { code: 'invalid_type', path: ['id'], expected: 'number' },
-      { code: 'no_match', path: ['token'] }
+      {
+        code: 'no_match',
+        path: ['token'],
+        alternatives: [
+          {
+            code: 'no_match',
+            path: [],
+            expected: 'number or one of true, false'
+          },
+          { code: 'invalid_type', path: [0], expected: 'number' }
+        ]
+      }
     ]);
     expect(JSON.stringify(safeIssues)).not.toContain('secret');
     for (const { message, received, alternatives } of issues) {
@@ -466,6 +596,44 @@ describe('basic-usage -- handling results', () => {
         expect(error.issues[0].code).toBe('invalid_type');
       }
     }
+  });
+
+  it('an error of your own can name the source of the JSON', () => {
+    const readUser = (json: unknown) => {
+      const result = userDecoder.decode(json);
+      if (!result.ok) {
+        throw new Error(
+          `user-1.json: ${JsonDecoder.formatIssues(result.issues)}`
+        );
+      }
+      return result.value;
+    };
+    const user = { name: 'John', email: 'john@example.com' };
+    expect(() => readUser({ ...user, id: 'bad' })).toThrow(
+      'user-1.json: id: "bad" is not a valid number'
+    );
+  });
+
+  it('decodeText returns an issue for a text that is not valid JSON', () => {
+    function decodeText<T>(
+      decoder: JsonDecoder.Decoder<T>,
+      text: string
+    ): JsonDecoder.Result<T> {
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        return JsonDecoder.err([JsonDecoder.customIssue('not valid JSON')]);
+      }
+      return decoder.decode(json);
+    }
+    expectOk(decodeText(JsonDecoder.number(), '5'), 5);
+    expectErrWithIssues(decodeText(JsonDecoder.number(), '{'), [
+      { code: 'custom', message: 'not valid JSON', path: [] }
+    ]);
+    expectErrWithIssues(decodeText(JsonDecoder.number(), '"5"'), [
+      { message: '"5" is not a valid number', path: [] }
+    ]);
   });
 
   it('getOrElse, fold and unwrap read a result', () => {

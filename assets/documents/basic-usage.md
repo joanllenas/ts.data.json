@@ -94,6 +94,8 @@ const themeDecoder = JsonDecoder.literals(THEMES); // Decoder<'dark' | 'light'>
 
 For one value, use `literal`.
 
+If the type already exists, TypeScript does not report a value that is missing from the list. See [Unions With Missing Members](advanced-usage.md#unions-with-missing-members).
+
 ## Object Decoding
 
 Most of the time, you'll work with objects. Here's how to decode them:
@@ -146,6 +148,32 @@ When the JSON does not contain an optional field, the result does not contain it
 userDecoder.decode({ id: 1, name: 'John Doe', email: 'john@example.com' });
 // Ok({ value: { id: 1, name: 'John Doe', email: 'john@example.com' } })
 ```
+
+`object` drops the keys that have no decoder:
+
+```typescript
+userDecoder.decode({ id: 1, name: 'John Doe', email: 'john@example.com', theme: 'dark' });
+// Ok({ value: { id: 1, name: 'John Doe', email: 'john@example.com' } })
+```
+
+If your program writes the decoded value back, for example to a file, these keys are lost. To reject them instead, use [`objectStrict`](advanced-usage.md#strict-object-validation).
+
+### Fields That Can Be Null or Absent
+
+`optional` accepts an absent key but not `null`. `nullable` accepts `null` but not an absent key. `optional(nullable(decoder))` accepts both, and its value can be `null` or `undefined`. To get only `undefined`, convert the `null`:
+
+```typescript
+const nullish = <T>(decoder: JsonDecoder.Decoder<T>) => JsonDecoder.optional(JsonDecoder.nullable(decoder).map(value => value ?? undefined));
+
+const profileDecoder = JsonDecoder.object({
+  nickname: nullish(JsonDecoder.string())
+}); // Decoder<{ nickname?: string }>
+
+profileDecoder.decode({}); // Ok({ value: {} })
+profileDecoder.decode({ nickname: null }); // Ok({ value: { nickname: undefined } })
+```
+
+`optional` must be the outer decoder. With `optional(...).map(...)`, the property is not optional in the type.
 
 ## Nested Objects
 
@@ -243,6 +271,25 @@ Use a function in these two cases:
 - You want to know that the default value was used. Without a function, the issues are lost.
 - The default value is an array or an object, and your code changes it. Without a function, every failure returns the same array or object.
 
+The issues that the function receives are different from the issues in a result:
+
+- Their paths start at the value that `fallback` received, not at the root. If you log them, add the name of the field yourself.
+- When the key of the field is absent, that value is `undefined`. The code is then `invalid_type`, for example, and not `missing_key`.
+
+To ignore a wrong value of an optional field, use `undefined` as the default value and put `optional` outside:
+
+```typescript
+const lenient = <T>(decoder: JsonDecoder.Decoder<T>) => JsonDecoder.optional(JsonDecoder.fallback(decoder, undefined));
+
+const settingsDecoder = JsonDecoder.object({
+  theme: lenient(JsonDecoder.string())
+}); // Decoder<{ theme?: string }>
+
+settingsDecoder.decode({ theme: 5 }); // Ok({ value: { theme: undefined } })
+```
+
+Without `optional`, the type is `{ theme: string | undefined }`, so the property is required.
+
 You can use other strategies combining other decoders:
 
 ```typescript
@@ -253,6 +300,28 @@ const statusDecoder = JsonDecoder.oneOf([
 ]);
 statusDecoder.decode('inactive'); // Ok({ value: 'inactive' })
 statusDecoder.decode('zxytwqgtyb'); // Ok({ value: 'unknown' })
+```
+
+### Keep the Valid Items of an Array
+
+`array` fails if one item fails. To keep the valid items, decode each item separately:
+
+```typescript
+function validItemsOf<T>(decoder: JsonDecoder.Decoder<T>): JsonDecoder.Decoder<T[]> {
+  return JsonDecoder.array(JsonDecoder.unknown()).map(items =>
+    items.flatMap((item, index) => {
+      const result = decoder.decode(item);
+      if (result.ok) {
+        return [result.value];
+      }
+      console.warn(`Item ${index} is not valid: ${JsonDecoder.formatIssues(result.issues)}`);
+      return [];
+    })
+  );
+}
+
+validItemsOf(JsonDecoder.number()).decode([1, 'x', 2]); // Ok({ value: [1, 2] })
+// Logs: Item 1 is not valid: "x" is not a valid number
 ```
 
 ## Handling Results
@@ -341,11 +410,20 @@ A rejected value longer than 100 characters is cut in the message and ends with 
 `message`, `received` and `alternatives` contain the rejected value. The message of a `DecodingError` contains it too. If the input can contain private data, such as a token or an email address, log only the other fields:
 
 ```typescript
+const withoutValues = ({ code, path, expected, alternatives }: JsonDecoder.DecodingIssue): object => ({
+  code,
+  path,
+  expected,
+  alternatives: alternatives?.map(withoutValues)
+});
+
 if (!result.ok) {
-  const safeIssues = result.issues.map(({ code, path, expected }) => ({ code, path, expected }));
-  console.warn(safeIssues); // [{ code: 'invalid_type', path: ['id'], expected: 'number' }]
+  console.warn(JSON.stringify(result.issues.map(withoutValues)));
+  // [{"code":"invalid_type","path":["id"],"expected":"number"}]
 }
 ```
+
+The function calls itself for `alternatives`, because they are the only fields that say why a `oneOf` failed.
 
 `path` contains keys of the input. With `record` and `objectStrict`, the input chooses these keys, so they can be private too.
 
@@ -369,6 +447,38 @@ try {
 `instanceof` fails if your project loads two copies of the package. Examples are two versions, or one version loaded with both `import` and `require`. In that case, check `error.name === 'DecodingError'`.
 
 `decode()` does not throw on invalid data. Only two kinds of exception reach the caller: one thrown by your own code, such as a `map` callback, and a call stack overflow when `lazy` or `allOf` reads very deeply nested or circular input.
+
+### Name the Source of an Error
+
+A `DecodingError` does not say which file or record contained the JSON. To add it, use `decode()` and throw your own error:
+
+```typescript
+const result = userDecoder.decode(json);
+if (!result.ok) {
+  throw new Error(`user-1.json: ${JsonDecoder.formatIssues(result.issues)}`);
+  // user-1.json: id: "bad" is not a valid number
+}
+```
+
+### Decode JSON Text
+
+A decoder reads a value, not a text, and `JSON.parse` throws if the text is not valid JSON. This function returns an issue instead, so the caller handles only one kind of failure:
+
+```typescript
+function decodeText<T>(decoder: JsonDecoder.Decoder<T>, text: string): JsonDecoder.Result<T> {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // The message of the exception can contain a part of the text, which can be private.
+    return JsonDecoder.err([JsonDecoder.customIssue('not valid JSON')]);
+  }
+  return decoder.decode(json);
+}
+
+decodeText(JsonDecoder.number(), '5'); // Ok({ value: 5 })
+decodeText(JsonDecoder.number(), '{'); // Err({ issues: [{ message: 'not valid JSON', path: [] }] })
+```
 
 ## Type Inference
 

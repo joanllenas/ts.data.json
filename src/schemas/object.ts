@@ -48,6 +48,7 @@ export type DecoderObject<T> = {
  *
  * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
  * Reads only own keys, so an inherited key is `undefined`.
+ * Drops the keys that have no decoder. Use {@link objectStrict} to reject them.
  *
  * The output type is inferred from the decoders. A field with {@link optional} becomes an optional property.
  * Pass an explicit type argument to state the output type instead.
