@@ -1,6 +1,6 @@
 {
   "name": "ts.data.json",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "A JSON decoding library for Typescript",
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -28,11 +28,11 @@
   "bundlesize": [
     {
       "path": "./dist/cjs/index.min.js",
-      "maxSize": "2 kB"
+      "maxSize": "2.1 kB"
     },
     {
       "path": "./dist/esm/index.min.js",
-      "maxSize": "2 kB"
+      "maxSize": "2.1 kB"
     }
   ],
   "keywords": [

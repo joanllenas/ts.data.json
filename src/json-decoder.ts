@@ -86,7 +86,7 @@ export namespace JsonDecoder {
      * ```
      */
     decode(json: any): Result<T> {
-      return this.decodeFn(json);
+      return skipText ? decodeWithText(this, json) : this.decodeFn(json);
     }
 
     /**
@@ -185,7 +185,7 @@ export namespace JsonDecoder {
      */
     mapError<O>(fn: (error: string) => O): Decoder<T | O> {
       return new Decoder<T | O>((json: any) => {
-        const result = this.decodeFn(json);
+        const result = decode.call(this, json);
         if (result.isOk()) {
           return ok<T>(result.value);
         } else {
@@ -214,7 +214,7 @@ export namespace JsonDecoder {
       return new Decoder<O>((json: any) => {
         const result = this.decodeFn(json);
         if (result.isOk()) {
-          return fn(result.value).decode(json);
+          return inner(fn(result.value)).decodeFn(json);
         } else {
           return err(result.error);
         }
@@ -248,7 +248,7 @@ export namespace JsonDecoder {
    * ```
    */
   export function lazy<T>(mkDecoder: () => Decoder<T>): Decoder<T> {
-    return new Decoder((json: any) => mkDecoder().decode(json));
+    return new Decoder((json: any) => inner(mkDecoder()).decodeFn(json));
   }
 
   /**
@@ -435,7 +435,7 @@ export namespace JsonDecoder {
           if (Object.prototype.hasOwnProperty.call(decoders, key)) {
             if (keyMap && key in keyMap) {
               const jsonKey = keyMap[key] as string;
-              const r = decoders[key].decode(json[jsonKey]);
+              const r = inner(decoders[key]).decodeFn(json[jsonKey]);
               if (r.isOk()) {
                 setOwn(result, key, r.value);
               } else {
@@ -449,7 +449,7 @@ export namespace JsonDecoder {
                 );
               }
             } else {
-              const r = decoders[key].decode(json[key]);
+              const r = inner(decoders[key]).decodeFn(json[key]);
               if (r.isOk()) {
                 setOwn(result, key, r.value);
               } else {
@@ -510,7 +510,7 @@ export namespace JsonDecoder {
         const result: any = {};
         for (const key in decoders) {
           if (Object.prototype.hasOwnProperty.call(decoders, key)) {
-            const r = decoders[key].decode(json[key]);
+            const r = inner(decoders[key]).decodeFn(json[key]);
             if (r.isOk()) {
               setOwn(result, key, r.value);
             } else {
@@ -581,14 +581,8 @@ export namespace JsonDecoder {
     defaultValue: T,
     decoder: Decoder<T>
   ): Decoder<T> {
-    return new Decoder<T>((json: any) => {
-      const result = decoder.decode(json);
-      if (result.isOk()) {
-        return result;
-      } else {
-        return ok<T>(defaultValue);
-      }
-    });
+    // The last decoder always succeeds, so the name is never visible.
+    return oneOf([decoder, constant(defaultValue)], 'failover');
   }
 
   /**
@@ -624,7 +618,7 @@ export namespace JsonDecoder {
       } else if (json === null) {
         return ok<undefined>(undefined);
       } else {
-        return decoder.decode(json);
+        return inner(decoder).decodeFn(json);
       }
     });
   }
@@ -660,7 +654,7 @@ export namespace JsonDecoder {
       if (json === null) {
         return ok(null);
       }
-      return decoder.decode(json);
+      return inner(decoder).decodeFn(json);
     });
   }
 
@@ -689,11 +683,17 @@ export namespace JsonDecoder {
     decoderName: string
   ): Decoder<T> {
     return new Decoder<T>((json: any) => {
-      for (let i = 0; i < decoders.length; i++) {
-        const result = decoders[i].decode(json);
-        if (result.isOk()) {
-          return result;
+      const previous = skipText;
+      skipText = true;
+      try {
+        for (let i = 0; i < decoders.length; i++) {
+          const result = inner(decoders[i]).decodeFn(json);
+          if (result.isOk()) {
+            return result;
+          }
         }
+      } finally {
+        skipText = previous;
       }
       return err<T>($JsonDecoderErrors.oneOfError(decoderName, json));
     });
@@ -715,7 +715,7 @@ export namespace JsonDecoder {
     return new Decoder<R>((json: any) =>
       decoders.reduce(
         (prev, curr) =>
-          (prev.isOk() ? curr.decode(prev.value) : prev) as Result<R>,
+          (prev.isOk() ? inner(curr).decodeFn(prev.value) : prev) as Result<R>,
         ok<R>(json)
       )
     );
@@ -746,7 +746,7 @@ export namespace JsonDecoder {
         const obj: { [K: string]: V } = {};
         for (const key in json) {
           if (Object.prototype.hasOwnProperty.call(json, key)) {
-            const result = decoder.decode(json[key]);
+            const result = inner(decoder).decodeFn(json[key]);
             if (result.isOk()) {
               // With this key, a copy or a deep merge of the result could change a prototype.
               if (key !== '__proto__') {
@@ -796,7 +796,7 @@ export namespace JsonDecoder {
       if (json instanceof Array) {
         const arr: Array<T> = [];
         for (let i = 0; i < json.length; i++) {
-          const result = decoder.decode(json[i]);
+          const result = inner(decoder).decodeFn(json[i]);
           if (result.isOk()) {
             arr.push(result.value);
           } else {
@@ -855,7 +855,7 @@ export namespace JsonDecoder {
           );
         }
         for (let i = 0; i < json.length; i++) {
-          const result = decoders[i].decode(json[i]);
+          const result = inner(decoders[i]).decodeFn(json[i]);
           if (result.isOk()) {
             arr.push(result.value);
           } else {
@@ -1014,7 +1014,7 @@ export namespace JsonDecoder {
     return new Decoder((json: any) => {
       try {
         const finalResult = decoders.reduce((acc, decoder) => {
-          const result = decoder.decode(json);
+          const result = inner(decoder).decodeFn(json);
           if (result.isOk()) {
             return {
               ...acc,
@@ -1029,6 +1029,40 @@ export namespace JsonDecoder {
       }
     });
   }
+}
+
+/**
+ * While this is true, an error does not contain the text of the value. The text of a large value is
+ * slow to create, and `oneOf` does not read the errors of its decoders.
+ */
+let skipText = false;
+
+const { decode } = JsonDecoder.Decoder.prototype;
+
+/** Used when code of the user calls `decode` inside a decoder of `oneOf`, because it can read the error. */
+function decodeWithText<T>(
+  decoder: JsonDecoder.Decoder<T>,
+  json: any
+): Result<T> {
+  skipText = false;
+  try {
+    return decoder['decodeFn'](json);
+  } finally {
+    skipText = true;
+  }
+}
+
+/**
+ * `inner(decoder).decodeFn(json)` decodes and keeps `skipText`, which `decode` changes. `inner` does
+ * not call `decodeFn` itself, because one more call per level lowers the maximum nesting of the input.
+ */
+function inner<T>(decoder: JsonDecoder.Decoder<T>): {
+  decodeFn: (json: any) => Result<T>;
+} {
+  // The user can replace `decode`, for example in a subclass.
+  return decoder.decode === decode
+    ? (decoder as any)
+    : { decodeFn: decoder.decode.bind(decoder) };
 }
 
 /** Adds an own key. A plain assignment to `__proto__` replaces the prototype of the object instead. */
@@ -1051,7 +1085,7 @@ function renderValue(
   render: (value: any) => string = JSON.stringify
 ): string {
   try {
-    return render(value);
+    return skipText ? '' : render(value);
   } catch (error) {
     return typeof value;
   }

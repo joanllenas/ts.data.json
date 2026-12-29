@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import { describe, expect, it } from 'vitest';
+import { inspect } from 'node:util';
+import { describe, expect, it, vi } from 'vitest';
 import { $JsonDecoderErrors, FromDecoder, JsonDecoder } from './json-decoder';
 import { Err, err, Ok, ok, Result } from './result';
 import type { StandardSchemaV1 } from './standard-schema-v1';
@@ -1526,6 +1527,307 @@ describe('json-decoder', () => {
         colorDecoder['~standard'].validate(nestedArray),
         colorError
       );
+    });
+  });
+
+  // error texts that no code reads
+  describe('the error text of a decoder inside another decoder', () => {
+    const { array, combine, dictionary, failover, lazy } = JsonDecoder;
+    const { number, object, oneOf, string, succeed } = JsonDecoder;
+    type AnyDecoder = JsonDecoder.Decoder<any>;
+
+    const countTexts = (decode: () => unknown): number => {
+      const stringify = vi.spyOn(JSON, 'stringify');
+      try {
+        decode();
+        return stringify.mock.calls.length;
+      } finally {
+        stringify.mockRestore();
+      }
+    };
+
+    // The JSON text of one level is `open`, the text of the next level, and `close`.
+    type Level = {
+      open: string;
+      close: string;
+      decoder: (self: AnyDecoder) => AnyDecoder;
+    };
+    const arrayLevel = (decoder: Level['decoder']): Level => ({
+      open: '[',
+      close: ']',
+      decoder
+    });
+    const objectLevel = (decoder: Level['decoder']): Level => ({
+      open: '{"a":',
+      close: '}',
+      decoder
+    });
+    const recursiveLevels: Array<[string, Level]> = [
+      ['array', arrayLevel(self => array(self, 'A'))],
+      ['tuple', arrayLevel(self => JsonDecoder.tuple([self], 'T'))],
+      ['dictionary', objectLevel(self => dictionary(self, 'D'))],
+      ['object', objectLevel(self => object({ a: self }, 'X'))],
+      [
+        'object with a key map',
+        objectLevel(self => object<any>({ b: self }, 'X', { b: 'a' }))
+      ],
+      [
+        'objectStrict',
+        objectLevel(self => JsonDecoder.objectStrict({ a: self }, 'X'))
+      ],
+      ['optional', arrayLevel(self => array(JsonDecoder.optional(self), 'A'))],
+      ['nullable', arrayLevel(self => array(JsonDecoder.nullable(self), 'A'))],
+      ['map', arrayLevel(self => array(self, 'A').map(value => value))],
+      ['chain', arrayLevel(self => array(self, 'A').chain(() => succeed))],
+      [
+        'the decoder that chain returns',
+        arrayLevel(self => succeed.chain(() => array(self, 'A')))
+      ],
+      [
+        'allOf',
+        arrayLevel(self => JsonDecoder.allOf(succeed, array(self, 'A')))
+      ],
+      ['combine', objectLevel(self => combine(object({ a: self }, 'X')))]
+    ];
+
+    for (const [name, level] of recursiveLevels) {
+      const decoder: AnyDecoder = lazy(() =>
+        oneOf<any>([string, level.decoder(decoder)], 'O')
+      );
+      const nest = (value: string) =>
+        JSON.parse(level.open.repeat(100) + value + level.close.repeat(100));
+
+      it(`should not be created for valid data in a recursive oneOf with ${name}`, () => {
+        const json = nest('"x"');
+        expect(countTexts(() => decoder.decode(json))).toBe(0);
+        expect(decoder.decode(json).isOk()).toBe(true);
+      });
+
+      it(`should be created once for rejected data in a recursive oneOf with ${name}`, () => {
+        const json = nest('1');
+        expect(countTexts(() => decoder.decode(json))).toBe(1);
+        expectErrWithMsg(
+          decoder.decode(json),
+          $JsonDecoderErrors.oneOfError('O', json)
+        );
+      });
+    }
+
+    it('should not be created when failover returns the default value', () => {
+      const decoder: AnyDecoder = lazy(() =>
+        array(failover<any>('default', oneOf<any>([string, decoder], 'O')), 'A')
+      );
+      const json = JSON.parse('['.repeat(100) + '1' + ']'.repeat(100));
+      expect(countTexts(() => decoder.decode(json))).toBe(0);
+      expect(JSON.stringify(decoder.decode(json))).toBe(
+        `{"value":${'['.repeat(100)}"default"${']'.repeat(100)}}`
+      );
+    });
+
+    it('should not be created when oneOf rejects an enumeration', () => {
+      const toString = vi.fn(() => 'x');
+      const color = JsonDecoder.enumeration<string>({ Red: 'red' }, 'Color');
+      oneOf<any>([color, succeed], 'O').decode({ toString });
+      expect(toString).not.toHaveBeenCalled();
+    });
+
+    it('should be created once for rejected data when each level contains a decoder of the user', () => {
+      const custom = new JsonDecoder.Decoder(json => {
+        const result = string.decode(json);
+        return result.isOk() ? ok(result.value) : err('not used');
+      });
+      for (const id of [custom, string.mapError(() => 'not used')]) {
+        const decoder: AnyDecoder = lazy(() =>
+          oneOf<any>([string, object({ id, a: decoder }, 'Node')], 'Tree')
+        );
+        const json = JSON.parse(
+          '{"id":"x","a":'.repeat(100) + '1' + '}'.repeat(100)
+        );
+        expect(countTexts(() => decoder.decode(json))).toBe(1);
+      }
+    });
+
+    it('should contain every position when only the innermost decoder fails', () => {
+      const fields = { a: array(dictionary(number, 'D'), 'A') };
+      const json = JSON.parse('{ "a": [{}, { "b": [2] }] }');
+      const inner =
+        '<A> decoder failed at index "1" with error: ' +
+        '<D> dictionary decoder failed at key "b" with error: [2] is not a valid number';
+      const message = `<X> decoder failed at key "a" with error: ${inner}`;
+      expectErrWithMsg(object(fields, 'X').decode(json), message);
+      expectErrWithMsg(
+        JsonDecoder.objectStrict(fields, 'X').decode(json),
+        message
+      );
+      expectErrWithMsg(combine(object(fields, 'X')).decode(json), message);
+      expectErrWithMsg(
+        object({ b: fields.a }, 'X', { b: 'a' }).decode(json),
+        `<X> decoder failed at key "b" (mapped from the JSON key "a") with error: ${inner}`
+      );
+    });
+
+    it('should not change when the input changes after decode', () => {
+      const json = JSON.parse('[1]');
+      const result = string.decode(json);
+      json.push(2);
+      expectErrWithMsg(result, '[1] is not a valid string');
+    });
+
+    describe('when code of the user reads it in an alternative of oneOf', () => {
+      const json = JSON.parse('[{ "a": 1 }]');
+      const decoder = array(dictionary(string, 'D'), 'A');
+      const message =
+        '<A> decoder failed at index "0" with error: ' +
+        '<D> dictionary decoder failed at key "a" with error: 1 is not a valid string';
+      const decodeInOneOf = (alternative: AnyDecoder) =>
+        oneOf<any>([string, alternative], 'O').decode(json);
+
+      it('should be complete in mapError', () => {
+        expectOkWithValue(
+          decodeInOneOf(decoder.mapError(error => error)),
+          message
+        );
+        expectOkWithValue(
+          decodeInOneOf(
+            decoder
+              .map(value => value)
+              .chain(() => succeed)
+              .mapError(error => error)
+          ),
+          message
+        );
+      });
+
+      it('should be complete in fold', () => {
+        const custom = new JsonDecoder.Decoder(value =>
+          decoder.fold<Result<any>>(
+            () => err('not used'),
+            error => ok(error),
+            value
+          )
+        );
+        expectOkWithValue(decodeInOneOf(custom), message);
+      });
+
+      it('should be complete in the function of chain', () => {
+        const chained = succeed.chain(value =>
+          JsonDecoder.constant(decoder.decode(value))
+        );
+        expectOkWithValue(decodeInOneOf(chained), err(message));
+      });
+
+      it('should be complete in validate', () => {
+        const custom = new JsonDecoder.Decoder(value =>
+          ok(decoder['~standard'].validate(value))
+        );
+        expectOkWithValue(decodeInOneOf(custom), {
+          issues: [{ message }]
+        });
+      });
+
+      it('should be complete when a custom decoder reads the error of a decode call', () => {
+        const custom = new JsonDecoder.Decoder(value => {
+          const result = decoder.decode(value);
+          return ok(result.isOk() ? 'not used' : result.error);
+        });
+        expectOkWithValue(decodeInOneOf(custom), message);
+      });
+
+      it('should be complete when it is read after oneOf has found a match', () => {
+        const results: Result<any>[] = [];
+        const errors: string[] = [];
+        const custom = new JsonDecoder.Decoder<any>(value => {
+          results.push(decoder.decode(value));
+          return results[0];
+        });
+        const result = oneOf<any>(
+          [custom, decoder.mapError(error => errors.push(error))],
+          'O'
+        ).decode(json);
+        expectOkWithValue(result, 1);
+        expectErrWithMsg(results[0], message);
+        expect(errors).toEqual([message]);
+      });
+
+      it('should be a plain string property in the result of a direct decode call', () => {
+        const results: Result<any>[] = [decoder.decode(json)];
+        const custom = new JsonDecoder.Decoder(value => {
+          results.push(decoder.decode(value));
+          return results[1];
+        });
+        decodeInOneOf(custom);
+        expect(results.length).toBe(2);
+        for (const result of results) {
+          expect(result).toStrictEqual(new Err(message));
+          expect(Object.getOwnPropertyDescriptors(result)).toEqual(
+            Object.getOwnPropertyDescriptors(new Err(message))
+          );
+          expect(Object.keys(result)).toEqual(['error']);
+          expect(JSON.stringify(result)).toBe(
+            JSON.stringify({ error: message })
+          );
+          expect({ ...result }).toEqual({ error: message });
+          expect(structuredClone(result)).toEqual({ error: message });
+          expect(inspect(result)).toBe(inspect(new Err(message)));
+        }
+      });
+    });
+
+    it('should be complete after a decoder in oneOf has thrown an exception', () => {
+      const throws = succeed.map(() => {
+        throw new Error('failure');
+      });
+      const decoder = oneOf<any>([string, array(throws, 'A')], 'O');
+      expect(() => decoder.decode([1])).toThrow('failure');
+      expectErrWithMsg(string.decode([1]), '[1] is not a valid string');
+
+      // The user can also catch the exception while `oneOf` still runs.
+      const errors: string[] = [];
+      const custom = new JsonDecoder.Decoder<any>(json => {
+        try {
+          return decoder.decode(json);
+        } catch (error) {
+          return number.mapError(text => errors.push(text)).decode(json);
+        }
+      });
+      const outer = array(oneOf<any>([number, custom], 'Outer'), 'B');
+      expectOkWithValue(outer.decode([[1], [2]]), [1, 2]);
+      expect(errors).toEqual([
+        '[1] is not a valid number',
+        '[2] is not a valid number'
+      ]);
+      expectErrWithMsg(
+        array(combine(throws), 'C').decode([1]),
+        '<C> decoder failed at index "0" with error: Error: failure'
+      );
+    });
+
+    it('should not prevent the call of a decode method that the user replaced', () => {
+      class UpperCaseError extends JsonDecoder.Decoder<string> {
+        decode(json: any): Result<string> {
+          const result = super.decode(json);
+          return result.isOk() ? result : err(result.error.toUpperCase());
+        }
+      }
+      const decoder = new UpperCaseError(json => string.decode(json));
+      expectErrWithMsg(
+        array(decoder, 'A').decode([1]),
+        '<A> decoder failed at index "0" with error: 1 IS NOT A VALID STRING'
+      );
+    });
+
+    it('should not change an error that is not created by the library', () => {
+      const failure = new Error('failure');
+      const throws = succeed.map(() => {
+        throw failure;
+      });
+      expect(combine(throws).decode(1)).toEqual(err(failure as any));
+      expect(combine(JsonDecoder.fail('text')).decode(1)).toEqual(err('text'));
+      expect(
+        JsonDecoder.fail(failure as any)
+          .map(value => value)
+          .decode(1)
+      ).toEqual(err(failure as any));
     });
   });
 
