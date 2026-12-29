@@ -10,6 +10,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
 
 ## Table of Contents
 
+- [What You Need to Do](#what-you-need-to-do)
 - [Breaking Changes](#breaking-changes)
   - [1. decode() no longer throws on unusual input](#1-decode-no-longer-throws-on-unusual-input)
   - [2. Rejected values are rendered differently](#2-rejected-values-are-rendered-differently)
@@ -31,7 +32,75 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [18. null() and undefined() are removed](#18-null-and-undefined-are-removed)
   - [19. Node.js 20.19 and TypeScript 5.7 are the minimum versions](#19-nodejs-2019-and-typescript-57-are-the-minimum-versions)
 
-TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted. Read section 13 too, because an absent key is now absent from the result.
+## What You Need to Do
+
+Most decoders need no change. The numbers in the tables are links to the sections of this guide.
+
+Before you start, make sure that you have Node.js 20.19 and TypeScript 5.7, or later versions. See [section 19][19].
+
+### First, check these cases
+
+TypeScript does not report these changes. Look for them before you upgrade.
+
+| Check this if                                                                              | What changed                                                                               | Section       |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------- |
+| You decode values that do not come from `JSON.parse`                                       | Object decoders reject built-in types, such as `Map` and `Date`, and ignore inherited keys | [8]           |
+| `number()` can receive `NaN` or `Infinity`                                                 | They are rejected                                                                          | [9]           |
+| You use `enumeration()` with a numeric enum                                                | The names of the members are rejected                                                      | [10]          |
+| The tag of a `discriminatedUnion()` can be an array or an object                           | It is always rejected                                                                      | [3]           |
+| You use `Object.keys`, `in` or a spread with a decoded object that has optional fields     | An absent key is now absent from the result                                                | [13]          |
+| You use `succeed()` after `map()`                                                          | `constant(value)` returns the changed value, not the original input                        | [15]          |
+| You log issues or send them to a client                                                    | An issue now contains the rejected value                                                   | [4]           |
+| Your tests compare complete results or issues                                              | Both have new fields                                                                       | [4], [6]      |
+| Your code compares messages or `error.name`, or uses the path of an `objectStrict()` issue | These values changed                                                                       | [2], [5], [7] |
+
+### Then, replace these names and signatures
+
+TypeScript reports each of these, except where a value has the type `any`. [Section 16][16] has one more exception. In a JavaScript project, search for the v4 code.
+
+| v4                                                   | v5                                             | Section |
+| ---------------------------------------------------- | ---------------------------------------------- | ------- |
+| `result.isOk()`                                      | `result.ok`                                    | [6]     |
+| `result.map(fn)`                                     | `mapOk(result, fn)`                            | [6]     |
+| `new Ok(value)`, `new Err(issues)`                   | `ok(value)`, `err(issues)`                     | [6]     |
+| `result instanceof Ok`, `result instanceof Err`      | `result.ok`, `!result.ok`                      | [6]     |
+| The type `Err<T>`                                    | The type `Err`                                 | [6]     |
+| `err([{ message, path }])`                           | `err([customIssue(message, path)])`            | [4]     |
+| `succeed()`                                          | `unknown()`, or `constant(value)` in `flatMap` | [15]    |
+| `fallback(defaultValue, decoder)`                    | `fallback(decoder, defaultValue)`              | [16]    |
+| `null()`, `undefined()`                              | `nullValue()`, `undefinedValue()`              | [18]    |
+| `DecoderOutput`                                      | `FromDecoder`                                  | [14]    |
+| A custom decoder that uses its input without a check | Check the type of the input first              | [12]    |
+| `object(fields)` with a generic `DecoderObject<T>`   | `object<T>(fields)`                            | [13]    |
+
+### These changes need no work
+
+| Change                                                                               | Section |
+| ------------------------------------------------------------------------------------ | ------- |
+| `decode()` returns an `Err` for unusual input, such as a BigInt, instead of throwing | [1]     |
+| `parse()` and `decodePromise()` produce a `DecodingError`, which is still an `Error` | [7]     |
+| Some input that v4 decoded incorrectly now gives the correct result                  | [11]    |
+| `oneOf()`, `fail()` and `err()` have more precise types                              | [17]    |
+
+[1]: #1-decode-no-longer-throws-on-unusual-input
+[2]: #2-rejected-values-are-rendered-differently
+[3]: #3-discriminatedunion-rejects-an-object-or-array-tag
+[4]: #4-issues-have-a-code
+[5]: #5-objectstrict-adds-the-unknown-key-to-the-path
+[6]: #6-a-result-is-a-plain-object-not-a-class
+[7]: #7-parse-and-decodepromise-produce-a-decodingerror
+[8]: #8-object-decoders-reject-built-in-types-and-read-only-own-keys
+[9]: #9-number-rejects-nan-and-infinity
+[10]: #10-enumeration-rejects-the-names-of-a-numeric-enum
+[11]: #11-input-that-v4-decoded-incorrectly
+[12]: #12-a-custom-decoder-receives-unknown
+[13]: #13-an-optional-field-is-an-optional-property
+[14]: #14-decoderoutput-is-now-fromdecoder
+[15]: #15-succeed-is-now-unknown
+[16]: #16-fallback-takes-the-decoder-first
+[17]: #17-oneof-fail-and-err-have-more-precise-types
+[18]: #18-null-and-undefined-are-removed
+[19]: #19-nodejs-2019-and-typescript-57-are-the-minimum-versions
 
 ## Breaking Changes
 
