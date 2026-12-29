@@ -235,7 +235,7 @@ export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
         const field = fields[i];
         const r = field.decode(json[field.sourceKey]);
         if (r.isOk()) {
-          result[field.key] = r.value;
+          setOwn(result, field.key, r.value);
         } else {
           allIssues.push(...prependPath(r.issues, field.key));
         }
@@ -273,7 +273,7 @@ export function objectStrictFn<T>(
         const field = fields[i];
         const r = field.decode(json[field.sourceKey]);
         if (r.isOk()) {
-          result[field.key] = r.value;
+          setOwn(result, field.key, r.value);
         } else {
           allIssues.push(...prependPath(r.issues, field.key));
         }
@@ -298,7 +298,7 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
         if (Object.prototype.hasOwnProperty.call(json, key)) {
           const result = decode(json[key]);
           if (result.isOk()) {
-            obj[key] = result.value;
+            setOwn(obj, key, result.value);
           } else {
             allIssues.push(...prependPath(result.issues, key));
           }
@@ -460,7 +460,7 @@ function deepMerge<
       if (isPlainObject(sourceValue) && isPlainObject(targetValue)) {
         result[key] = deepMerge({ target: targetValue, source: sourceValue });
       } else {
-        result[key] = sourceValue;
+        setOwn(result, key, sourceValue);
       }
     }
   }
@@ -471,6 +471,24 @@ function deepMerge<
 // `typeof` returns 'object' for an array, but a JSON array is not a JSON object (#62).
 function isNonArrayObject(value: unknown): boolean {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Adds an own key. A plain assignment to `__proto__` replaces the prototype of the object instead. */
+function setOwn(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown
+): void {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+  } else {
+    target[key] = value;
+  }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

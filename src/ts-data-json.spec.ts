@@ -981,6 +981,30 @@ describe('json-decoder', () => {
       );
     });
 
+    it('should keep a "__proto__" key as data and not change the prototype', () => {
+      // `JSON.parse` creates an own key. An object literal would set the prototype.
+      const json = JSON.parse('{ "a": {}, "__proto__": { "isAdmin": true } }');
+      const anyRecord = JsonDecoder.record(JsonDecoder.succeed());
+      const decoders: Decoder<any>[] = [
+        anyRecord,
+        JsonDecoder.object({ ['__proto__']: JsonDecoder.succeed() }),
+        JsonDecoder.objectStrict({
+          a: JsonDecoder.succeed(),
+          ['__proto__']: JsonDecoder.succeed()
+        }),
+        JsonDecoder.allOf([
+          JsonDecoder.object({ a: JsonDecoder.succeed() }),
+          anyRecord
+        ])
+      ];
+      for (const decoder of decoders) {
+        const value = decoder.parse(json);
+        expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+        expect(value.isAdmin).toBe(undefined);
+        expect(JSON.stringify(value)).toContain('"__proto__":{"isAdmin":true}');
+      }
+    });
+
     it('should fail to decode a primitive record with an invalid value', () => {
       expectErrWithIssues(
         JsonDecoder.record(JsonDecoder.number()).decode({
