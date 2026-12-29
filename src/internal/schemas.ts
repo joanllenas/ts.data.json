@@ -58,7 +58,7 @@ function objectError(received: unknown, expected: string): DecodingIssue[] {
 }
 
 /** Reads an own key. An inherited key, such as `toString`, is not part of the data. */
-function getOwn(source: Record<string, unknown>, key: string): unknown {
+function getOwn<V>(source: Record<string, V>, key: string): V | undefined {
   return Object.hasOwn(source, key) ? source[key] : undefined;
 }
 
@@ -122,18 +122,15 @@ export function normalizeFields<D>(
   toFn: (decoder: D) => DecodeFn<unknown>
 ): ObjectField[] {
   const fields: ObjectField[] = [];
-  for (const key in specs) {
-    if (Object.prototype.hasOwnProperty.call(specs, key)) {
-      const spec = specs[key];
-      if (isFromKeyPair(spec)) {
-        fields.push({
-          key,
-          sourceKey: spec.fromKey,
-          decode: toFn(spec.decoder)
-        });
-      } else {
-        fields.push({ key, sourceKey: key, decode: toFn(spec) });
-      }
+  for (const [key, spec] of Object.entries(specs)) {
+    if (isFromKeyPair(spec)) {
+      fields.push({
+        key,
+        sourceKey: spec.fromKey,
+        decode: toFn(spec.decoder)
+      });
+    } else {
+      fields.push({ key, sourceKey: key, decode: toFn(spec) });
     }
   }
   return fields;
@@ -320,14 +317,14 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
       }
       const arr: any[] = [];
       const allIssues: DecodingIssue[] = [];
-      for (let i = 0; i < json.length; i++) {
-        const result = decoders[i](json[i]);
+      decoders.forEach((decode, index) => {
+        const result = decode(json[index]);
         if (result.ok) {
           arr.push(result.value);
         } else {
-          appendIssues(allIssues, prependPath(result.issues, i));
+          appendIssues(allIssues, prependPath(result.issues, index));
         }
-      }
+      });
       if (allIssues.length > 0) {
         return err(allIssues);
       }
@@ -350,8 +347,7 @@ function decodeFields(
   allIssues: DecodingIssue[]
 ): Record<string, unknown> {
   const decoded: Record<string, unknown> = {};
-  for (let i = 0; i < fields.length; i++) {
-    const field = fields[i];
+  for (const field of fields) {
     const result = field.decode(getOwn(json, field.sourceKey));
     if (!result.ok) {
       appendIssues(allIssues, prependPath(result.issues, field.key));
@@ -473,8 +469,8 @@ export function lazyFn<T>(mkDecode: () => DecodeFn<T>): DecodeFn<T> {
 export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
   return (json: unknown) => {
     const branches: ReadonlyArray<DecodingIssue>[] = [];
-    for (let i = 0; i < decoders.length; i++) {
-      const result = decoders[i](json);
+    for (const decode of decoders) {
+      const result = decode(json);
       if (result.ok) {
         return result;
       }
@@ -494,13 +490,15 @@ export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
   };
 }
 
+type NonEmptyIssues = [DecodingIssue, ...DecodingIssue[]];
+
 /**
  * Collapses issues from competing branches into one issue per path, joining the distinct messages at that path with " or "
  */
 function collapseAlternatives(
   branches: ReadonlyArray<ReadonlyArray<DecodingIssue>>
 ): DecodingIssue[] {
-  const byPath = new Map<string, DecodingIssue[]>();
+  const byPath = new Map<string, NonEmptyIssues>();
   for (const branch of branches) {
     for (const issue of branch) {
       const key = JSON.stringify(issue.path);
@@ -519,7 +517,7 @@ function collapseAlternatives(
  * Joins issues that share a path. Different codes become `no_match`.
  * `expected` is present only if every issue has one, and `received` only if every issue has the same one.
  */
-function joinAlternatives(issues: DecodingIssue[]): DecodingIssue {
+function joinAlternatives(issues: NonEmptyIssues): DecodingIssue {
   const [first] = issues;
   if (issues.length === 1) {
     return first;
@@ -548,8 +546,8 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
     // The output is built from member results only, never from the input, so it cannot contain undeclared keys.
     let merged: unknown = undefined;
     const allIssues: DecodingIssue[] = [];
-    for (let i = 0; i < decoders.length; i++) {
-      const result = decoders[i](memberInput);
+    for (const decode of decoders) {
+      const result = decode(memberInput);
       if (result.ok) {
         merged = mergeResults(merged, result.value);
         if (isObj) {
@@ -636,7 +634,8 @@ export function discriminatedUnionFn(
     const tag: any = getOwn(json, discriminant);
     // An object tag would be converted to a string. That can throw, and it makes `['circle']` match `circle`.
     const isObjectTag = Object(tag) === tag;
-    if (isObjectTag || !Object.prototype.hasOwnProperty.call(mapping, tag)) {
+    const decode = isObjectTag ? undefined : getOwn(mapping, tag);
+    if (!decode) {
       return err([
         {
           code: 'invalid_tag',
@@ -647,6 +646,6 @@ export function discriminatedUnionFn(
         }
       ]);
     }
-    return mapping[tag](json);
+    return decode(json);
   };
 }

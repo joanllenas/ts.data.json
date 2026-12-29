@@ -62,10 +62,8 @@ export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
   mapping: M
 ): Decoder<FromDecoder<M[keyof M]>> {
   const variants: Record<string, DecodeFn<any>> = {};
-  for (const tag in mapping) {
-    if (Object.prototype.hasOwnProperty.call(mapping, tag)) {
-      variants[tag] = Decoder.toDecodeFn(mapping[tag]);
-    }
+  for (const [tag, decoder] of Object.entries(mapping)) {
+    variants[tag] = Decoder.toDecodeFn(decoder);
   }
   return new Decoder<FromDecoder<M[keyof M]>>(
     discriminatedUnionFn(discriminant, variants)

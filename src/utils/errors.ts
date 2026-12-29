@@ -32,7 +32,7 @@ export const renderValue = (value: unknown): string => {
 export const primitiveError = (
   received: unknown,
   expected: string
-): DecodingIssue[] => [
+): [DecodingIssue] => [
   {
     code: 'invalid_type',
     message: `${renderValue(received)} is not a valid ${expected}`,
