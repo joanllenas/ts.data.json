@@ -493,6 +493,137 @@ describe('oneOf failures that share a path', () => {
   });
 });
 
+describe('issues from every decoder that contains others', () => {
+  /** The two `Decoder` types are incompatible on purpose, so the shared schema calls need one cast. */
+  const build = (schemas: typeof J) => {
+    const { string } = schemas;
+    return schemas.object({
+      array: schemas.array(schemas.array(string())),
+      tuple: schemas.tuple([string(), schemas.record(string())]),
+      strict: schemas.objectStrict({ id: string(), name: string() }),
+      renamed: { fromKey: 'json_name', decoder: schemas.array(string()) },
+      all: schemas.allOf([
+        schemas.object({ a: string() }),
+        schemas.object({ b: schemas.array(string()) })
+      ]),
+      union: schemas.discriminatedUnion('kind', {
+        a: schemas.object({ items: schemas.array(string()) })
+      }),
+      wrapped: schemas.optional(
+        schemas.nullable(schemas.lazy(() => schemas.array(string())))
+      ),
+      custom: schemas.array(
+        schemas.fail([
+          schemas.customIssue('first', ['x', 0]),
+          schemas.customIssue('second')
+        ])
+      )
+    });
+  };
+  const main = build(J);
+  const mini = build(M as unknown as typeof J) as unknown as M.Decoder<unknown>;
+  const input = {
+    array: [['a', 1], 2, [3]],
+    tuple: [4, { key: 5 }],
+    strict: { extra: true, name: 6 },
+    json_name: [7],
+    all: { a: 8, b: [9] },
+    union: { kind: 'a', items: [10] },
+    wrapped: [11],
+    custom: [12]
+  };
+  const expectedTexts = [
+    'array[0][1]: 1 is not a valid string',
+    'array[1]: 2 is not a valid array',
+    'array[2][0]: 3 is not a valid string',
+    'tuple[0]: 4 is not a valid string',
+    'tuple[1].key: 5 is not a valid string',
+    'strict.extra: Unknown key "extra" found in strict object',
+    'strict.id: missing key, expected string',
+    'strict.name: 6 is not a valid string',
+    'renamed[0]: 7 is not a valid string',
+    'all.a: 8 is not a valid string',
+    'all.b[0]: 9 is not a valid string',
+    'union.items[0]: 10 is not a valid string',
+    'wrapped[0]: 11 is not a valid string',
+    'custom[0].x[0]: first',
+    'custom[0]: second'
+  ];
+
+  /** Puts the decoders and the input inside `depth` arrays. Long paths are built in a different way than short ones. */
+  const nestedIn = (depth: number) => {
+    let nested: {
+      main: J.Decoder<unknown>;
+      mini: M.Decoder<unknown>;
+      input: unknown;
+    } = { main, mini, input };
+    for (let level = 0; level < depth; level++) {
+      nested = {
+        main: J.array<unknown>(nested.main),
+        mini: M.array<unknown>(nested.mini),
+        input: [nested.input]
+      };
+    }
+    const prefix = '[0]'.repeat(depth);
+    const separator = depth === 0 ? '' : '.';
+    const texts = expectedTexts.map(text => `${prefix}${separator}${text}`);
+    return { ...nested, texts };
+  };
+
+  for (const depth of [0, 28, 29, 30, 31, 32, 33, 100]) {
+    describe(`inside ${depth} arrays`, () => {
+      const nested = nestedIn(depth);
+
+      it('have the complete path, in the order of the fields', () => {
+        for (const result of [
+          nested.main.decode(nested.input),
+          M.decode(nested.mini, nested.input)
+        ]) {
+          expect(issuesOf(result).map(J.formatIssue)).toEqual(nested.texts);
+        }
+      });
+
+      it('are the same in a plain result and in a direct call of a mini decoder', () => {
+        const direct = () => nested.mini(nested.input);
+        const result = M.decode(nested.mini, nested.input);
+        expect(direct()).toStrictEqual(result);
+        expect(JSON.stringify(direct())).toBe(JSON.stringify(result));
+        expect(structuredClone(direct())).toStrictEqual(result);
+        // `decode()` returns the list itself and not a getter, so a debugger or `console.log` shows it.
+        for (const plain of [nested.main.decode(nested.input), result]) {
+          const property = Object.getOwnPropertyDescriptor(plain, 'issues');
+          expect(property?.value).toHaveLength(expectedTexts.length);
+        }
+      });
+    });
+  }
+
+  it('can be an empty list, and the result is still a failure', () => {
+    const failure = { ok: false, issues: [] };
+    for (const decoder of [J.array(J.fail([])), J.tuple([J.fail([])])]) {
+      expect(decoder.decode([1])).toStrictEqual(failure);
+    }
+    for (const decoder of [
+      J.object({ id: J.fail([]) }),
+      J.record(J.fail([])),
+      J.allOf([J.unknown(), J.fail([])])
+    ]) {
+      expect(decoder.decode({ id: 1 })).toStrictEqual(failure);
+    }
+  });
+
+  it('are not changed by a decoder that contains them', () => {
+    const shared = [J.customIssue('Ouch!', ['x'])];
+    const decoder = J.array(J.object({ id: J.fail(shared) }));
+    const first = issuesOf(decoder.decode([{ id: 1 }, { id: 2 }]));
+    expect(first.map(({ path }) => path)).toEqual([
+      [0, 'id', 'x'],
+      [1, 'id', 'x']
+    ]);
+    expect(shared).toEqual([J.customIssue('Ouch!', ['x'])]);
+  });
+});
+
 describe('customIssue', () => {
   it('has the code custom and the root path', () => {
     expect(J.customIssue('Ouch!')).toStrictEqual({

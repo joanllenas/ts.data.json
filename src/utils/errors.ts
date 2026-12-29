@@ -43,24 +43,3 @@ export const primitiveError = (
     received
   }
 ];
-
-/** @internal */
-export const prependPath = (
-  issues: ReadonlyArray<DecodingIssue>,
-  segment: string | number
-): DecodingIssue[] =>
-  issues.map(issue => ({ ...issue, path: [segment, ...issue.path] }));
-
-/**
- * Appends one issue at a time. `target.push(...issues)` throws a RangeError when the list is very long.
- *
- * @internal
- */
-export const appendIssues = (
-  target: DecodingIssue[],
-  issues: ReadonlyArray<DecodingIssue>
-): void => {
-  for (const issue of issues) {
-    target.push(issue);
-  }
-};

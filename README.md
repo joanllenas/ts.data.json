@@ -106,11 +106,11 @@ J.map(J.string(), iso => new Date(iso)); // instead of .map()
 
 Both entry points bundle only the decoders you import. What `mini` removes is the fixed cost of the class: its prototype and the per-instance Standard Schema property, neither of which a bundler can drop. Measured against the published build, minified and gzipped:
 
-| What you import                             | main entry      | `mini`          |
-| ------------------------------------------- | --------------- | --------------- |
-| `string()` alone                            | 1645 B / 793 B  | 470 B / 310 B   |
-| object + string + number + array + optional | 3605 B / 1526 B | 2324 B / 1060 B |
-| the whole API                               | 9362 B / 3240 B | 8538 B / 3139 B |
+| What you import                             | main entry       | `mini`          |
+| ------------------------------------------- | ---------------- | --------------- |
+| `string()` alone                            | 1690 B / 803 B   | 470 B / 310 B   |
+| object + string + number + array + optional | 4298 B / 1790 B  | 2970 B / 1320 B |
+| the whole API                               | 10125 B / 3513 B | 9299 B / 3401 B |
 
 So the saving is about 1 kB minified, which matters most for an app that uses only a few decoders. Reach for `mini` when you are counting bytes, and for the main entry when you prefer the chained method style.
 

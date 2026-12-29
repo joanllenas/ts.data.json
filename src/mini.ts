@@ -17,6 +17,7 @@
  */
 
 import { mapOk, unwrap, type DecodingIssue, type Result } from './utils/result';
+import { toPlainResult } from './internal/nested-failures';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
   AllOfOutput,
@@ -473,6 +474,8 @@ export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
 /**
  * Runs a decoder and returns a {@link Result}.
  *
+ * A direct call, `decoder(json)`, returns the same data. For very deep input, its `issues` is a getter that builds the list when you read it.
+ *
  * Does not throw on invalid input. An exception from a {@link map}, {@link flatMap} or {@link fallback} callback, or from a getter in the input, reaches the caller.
  * So does the `RangeError` of a {@link lazy} or {@link allOf} decoder when the input is circular or nested too deeply.
  *
@@ -484,7 +487,7 @@ export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
  * ```
  */
 export function decode<T>(decoder: Decoder<T>, json: unknown): Result<T> {
-  return decoder(json);
+  return toPlainResult(decoder(json));
 }
 
 /**

@@ -6,6 +6,7 @@
 
 import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
+import { toPlainResult } from './internal/nested-failures';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 
 export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
@@ -92,7 +93,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   decode(json: unknown): Result.Result<T> {
-    return this.decodeFn(json);
+    return toPlainResult(this.decodeFn(json));
   }
 
   /**
@@ -163,7 +164,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
   flatMap<O>(fn: (value: T) => Decoder<O>): Decoder<O> {
     return new Decoder<O>((json: unknown) => {
       const result = this.decodeFn(json);
-      return result.ok ? fn(result.value).decode(json) : result;
+      return result.ok ? fn(result.value).decodeFn(json) : result;
     });
   }
 }

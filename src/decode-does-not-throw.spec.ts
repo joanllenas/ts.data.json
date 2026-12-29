@@ -315,6 +315,48 @@ describe('a long key with many wrong items', () => {
   });
 });
 
+describe('deep input with many wrong items', () => {
+  const DEPTH = 300;
+  const WRONG_ITEMS = 1_500;
+
+  type TreeNode = { value: string; children?: TreeNode[] };
+  const mainTree: J.Decoder<TreeNode> = J.object<TreeNode>({
+    value: J.string(),
+    children: J.optional(J.array(J.lazy(() => mainTree)))
+  });
+  const miniTree: M.Decoder<TreeNode> = M.object<TreeNode>({
+    value: M.string(),
+    children: M.optional(M.array(M.lazy(() => miniTree)))
+  });
+
+  let input: unknown = {
+    value: 'leaf',
+    children: Array.from({ length: WRONG_ITEMS }, () => ({ value: 1 }))
+  };
+  for (let level = 0; level < DEPTH; level++) {
+    input = { value: 'node', children: [input] };
+  }
+
+  // When each level copies the paths of all issues, this needs more time than the limit of the test runner.
+  it('is decoded in a short time, with complete paths', () => {
+    const pathToLeaf = Array.from({ length: DEPTH }, () => [
+      'children',
+      0
+    ]).flat();
+    for (const result of [mainTree.decode(input), M.decode(miniTree, input)]) {
+      const issues = result.ok ? [] : result.issues;
+      expect(issues).toHaveLength(WRONG_ITEMS);
+      expect(issues[WRONG_ITEMS - 1]).toStrictEqual({
+        code: 'invalid_type',
+        message: '1 is not a valid string',
+        path: [...pathToLeaf, 'children', WRONG_ITEMS - 1, 'value'],
+        expected: 'string',
+        received: 1
+      });
+    }
+  });
+});
+
 describe('decode() does not catch', () => {
   it('an exception from a map callback', () => {
     const decoder = J.string().map(() => {

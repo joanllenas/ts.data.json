@@ -17,16 +17,12 @@ import {
   err,
   ok,
   type DecodingIssue,
-  type DecodingIssueCode
+  type DecodingIssueCode,
+  type Err
 } from '../utils/result';
 import { formatIssuesUpTo, type DecodeFn } from './runtime';
-import {
-  appendIssues,
-  cutText,
-  primitiveError,
-  prependPath,
-  renderValue
-} from '../utils/errors';
+import { nestedErr, ownFailure, type NestedFailure } from './nested-failures';
+import { cutText, primitiveError, renderValue } from '../utils/errors';
 import type { EmptyObject, EnumObjectOf } from './types';
 
 // ---------------------------------------------------------------------------
@@ -308,17 +304,17 @@ export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
   return (json: unknown) => {
     if (Array.isArray(json)) {
       const arr: Array<T> = [];
-      const allIssues: DecodingIssue[] = [];
+      const failures: NestedFailure[] = [];
       for (let i = 0; i < json.length; i++) {
         const result = decode(json[i]);
         if (result.ok) {
           arr.push(result.value);
         } else {
-          appendIssues(allIssues, prependPath(result.issues, i));
+          failures.push({ segment: i, failure: result });
         }
       }
-      if (allIssues.length > 0) {
-        return err<Array<T>>(allIssues);
+      if (failures.length > 0) {
+        return nestedErr(failures);
       }
       return ok<Array<T>>(arr);
     } else {
@@ -344,17 +340,17 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
         ]);
       }
       const arr: any[] = [];
-      const allIssues: DecodingIssue[] = [];
+      const failures: NestedFailure[] = [];
       decoders.forEach((decode, index) => {
         const result = decode(json[index]);
         if (result.ok) {
           arr.push(result.value);
         } else {
-          appendIssues(allIssues, prependPath(result.issues, index));
+          failures.push({ segment: index, failure: result });
         }
       });
-      if (allIssues.length > 0) {
-        return err(allIssues);
+      if (failures.length > 0) {
+        return nestedErr(failures);
       }
       return ok(arr);
     } else {
@@ -379,23 +375,25 @@ function missingKeyIssue(
   return expected === undefined ? issue : { ...issue, expected };
 }
 
-/** The issues of a field that failed, with the location of the field in their path. */
-function fieldIssues(
+/** The failure of one field. An absent key is reported as a missing key, not as a wrong value. */
+function fieldFailure(
   json: Record<string, unknown>,
   field: ObjectField,
-  issues: ReadonlyArray<DecodingIssue>
-): DecodingIssue[] {
+  failure: Err
+): NestedFailure {
   const isMissingKey =
     !Object.hasOwn(json, field.sourceKey) &&
     // A `custom` issue keeps the message that the user wrote.
-    issues.every(({ code, path }) => code !== 'custom' && path.length === 0);
+    failure.issues.every(
+      ({ code, path }) => code !== 'custom' && path.length === 0
+    );
   return isMissingKey
-    ? [missingKeyIssue(field, issues[0]?.expected)]
-    : prependPath(issues, field.key);
+    ? ownFailure(missingKeyIssue(field, failure.issues[0]?.expected))
+    : { segment: field.key, failure };
 }
 
 /**
- * Decodes each field of `json` into a new object. Appends the issues of the fields that fail to `allIssues`.
+ * Decodes each field of `json` into a new object. Adds the fields that fail to `failures`.
  *
  * A key that is absent from `json` stays absent when its decoder returns `undefined`,
  * because an optional field has the type `key?: T`.
@@ -403,13 +401,13 @@ function fieldIssues(
 function decodeFields(
   json: Record<string, unknown>,
   fields: ReadonlyArray<ObjectField>,
-  allIssues: DecodingIssue[]
+  failures: NestedFailure[]
 ): Record<string, unknown> {
   const decoded: Record<string, unknown> = {};
   for (const field of fields) {
     const result = field.decode(getOwn(json, field.sourceKey));
     if (!result.ok) {
-      appendIssues(allIssues, fieldIssues(json, field, result.issues));
+      failures.push(fieldFailure(json, field, result));
     } else if (
       result.value !== undefined ||
       Object.hasOwn(json, field.sourceKey) ||
@@ -426,10 +424,10 @@ function decodeFields(
 export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
   return (json: unknown) => {
     if (isObject(json)) {
-      const allIssues: DecodingIssue[] = [];
-      const result = decodeFields(json, fields, allIssues);
-      if (allIssues.length > 0) {
-        return err<T>(allIssues);
+      const failures: NestedFailure[] = [];
+      const result = decodeFields(json, fields, failures);
+      if (failures.length > 0) {
+        return nestedErr(failures);
       }
       return ok(result as T);
     } else {
@@ -447,20 +445,22 @@ export function objectStrictFn<T>(
   const allowedKeys = new Set<string>(fields.map(field => field.sourceKey));
   return (json: unknown) => {
     if (isObject(json)) {
-      const allIssues: DecodingIssue[] = [];
+      const failures: NestedFailure[] = [];
       for (const key of Object.keys(json)) {
         if (!allowedKeys.has(key)) {
           // No `received`: reading the value could run a getter that no decoder asked for.
-          allIssues.push({
-            code: 'unknown_key',
-            message: `Unknown key ${renderValue(key)} found in strict object`,
-            path: [key]
-          });
+          failures.push(
+            ownFailure({
+              code: 'unknown_key',
+              message: `Unknown key ${renderValue(key)} found in strict object`,
+              path: [key]
+            })
+          );
         }
       }
-      const result = decodeFields(json, fields, allIssues);
-      if (allIssues.length > 0) {
-        return err<T>(allIssues);
+      const result = decodeFields(json, fields, failures);
+      if (failures.length > 0) {
+        return nestedErr(failures);
       }
       return ok(result as T);
     } else {
@@ -474,17 +474,17 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
   return (json: unknown) => {
     if (isObject(json)) {
       const obj: { [K: string]: V } = {};
-      const allIssues: DecodingIssue[] = [];
+      const failures: NestedFailure[] = [];
       for (const key of Object.keys(json)) {
         const result = decode(json[key]);
         if (result.ok) {
           setOwn(obj, key, result.value);
         } else {
-          appendIssues(allIssues, prependPath(result.issues, key));
+          failures.push({ segment: key, failure: result });
         }
       }
-      if (allIssues.length > 0) {
-        return err<{ [K: string]: V }>(allIssues);
+      if (failures.length > 0) {
+        return nestedErr(failures);
       }
       return ok<{ [K: string]: V }>(obj);
     } else {
@@ -537,16 +537,16 @@ export function lazyFn<T>(mkDecode: () => DecodeFn<T>): DecodeFn<T> {
 /** @internal */
 export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
   return (json: unknown) => {
-    const branches: ReadonlyArray<DecodingIssue>[] = [];
+    const failures: Err[] = [];
     for (const decode of decoders) {
       const result = decode(json);
       if (result.ok) {
         return result;
       }
-      branches.push(result.issues);
+      failures.push(result);
     }
     const alternatives = collapseAlternatives(
-      branches.map(issues => issues.flatMap(alternativesOf))
+      failures.map(({ issues }) => issues.flatMap(alternativesOf))
     );
     return err<T>([{ ...noMatchIssue(alternatives), received: json }]);
   };
@@ -685,7 +685,7 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
     let memberInput = json;
     // The output is built from member results only, never from the input, so it cannot contain undeclared keys.
     let merged: unknown = undefined;
-    const allIssues: DecodingIssue[] = [];
+    const failures: NestedFailure[] = [];
     for (const decode of decoders) {
       const result = decode(memberInput);
       if (result.ok) {
@@ -702,11 +702,11 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
           memberInput = result.value;
         }
       } else {
-        appendIssues(allIssues, result.issues);
+        failures.push({ segment: undefined, failure: result });
       }
     }
-    if (allIssues.length > 0) {
-      return err(allIssues);
+    if (failures.length > 0) {
+      return nestedErr(failures);
     }
     return ok(merged);
   };
