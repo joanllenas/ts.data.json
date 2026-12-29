@@ -15,7 +15,7 @@ import type { StandardSchemaV1 } from '../utils/standard-schema-v1';
  *
  * @internal
  */
-export type DecodeFn<T> = (json: any) => Result<T>;
+export type DecodeFn<T> = (json: unknown) => Result<T>;
 
 /**
  * Renders a {@link DecodingIssue} `path` as a human-readable location string.

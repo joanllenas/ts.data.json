@@ -61,7 +61,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * @param decodeFn - A function that takes a JSON object and returns a Result<T>
    * @category Constructor
    */
-  constructor(private decodeFn: (json: any) => Result.Result<T>) {}
+  constructor(private decodeFn: (json: unknown) => Result.Result<T>) {}
 
   /**
    * Unwraps a decoder into the plain decode function that the shared schema factories in `src/internal` take.
@@ -91,7 +91,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * decoder.parse({ items: ['x'] }); // throws DecodingError('items[0]: "x" is not a valid number')
    * ```
    */
-  parse(json: any): T {
+  parse(json: unknown): T {
     return Result.unwrap(this.decode(json));
   }
 
@@ -111,7 +111,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * JsonDecoder.string().decode(5); // Err({ issues: [{ message: '5 is not a valid string', path: [] }] })
    * ```
    */
-  decode(json: any): Result.Result<T> {
+  decode(json: unknown): Result.Result<T> {
     return this.decodeFn(json);
   }
 
@@ -136,7 +136,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * JsonDecoder.string().decodePromise(2).catch(err => console.log(err.message)); // '2 is not a valid string'
    * ```
    */
-  decodePromise(json: any): Promise<T> {
+  decodePromise(json: unknown): Promise<T> {
     // An exception in the executor rejects the promise.
     return new Promise(resolve => resolve(Result.unwrap(this.decode(json))));
   }
@@ -158,7 +158,9 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   map<O>(fn: (value: T) => O): Decoder<O> {
-    return new Decoder<O>((json: any) => Result.mapOk(this.decodeFn(json), fn));
+    return new Decoder<O>((json: unknown) =>
+      Result.mapOk(this.decodeFn(json), fn)
+    );
   }
 
   /**
@@ -179,7 +181,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   flatMap<O>(fn: (value: T) => Decoder<O>): Decoder<O> {
-    return new Decoder<O>((json: any) => {
+    return new Decoder<O>((json: unknown) => {
       const result = this.decodeFn(json);
       return result.ok ? fn(result.value).decode(json) : result;
     });

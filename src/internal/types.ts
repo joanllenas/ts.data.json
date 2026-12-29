@@ -15,11 +15,17 @@ import type { Result } from '../utils/result';
  * The type a decoder produces, read from either representation: the `Decoder` class used by the main entry,
  * or the plain decode function used by `./mini`.
  *
+ * Requires `decodePromise` because a schema of another library, such as Zod, can have a `decode` method too.
+ * Does not use the `Decoder` class: the ESM and the CommonJS declarations each have their own, and one does not extend the other.
+ *
  * @internal
  */
-export type OutputOf<D> = D extends { decode(json: any): Result<infer T> }
+export type OutputOf<D> = D extends {
+  decode(json: unknown): Result<infer T>;
+  decodePromise: unknown;
+}
   ? T
-  : D extends (json: any) => Result<infer T>
+  : D extends (json: unknown) => Result<infer T>
     ? T
     : never;
 

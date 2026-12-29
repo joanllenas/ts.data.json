@@ -57,7 +57,7 @@ import type { DecodeFn } from '../internal/runtime';
  * // }] })
  * ```
  */
-export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
+export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
   discriminant: string,
   mapping: M
 ): Decoder<FromDecoder<M[keyof M]>> {

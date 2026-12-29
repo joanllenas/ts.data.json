@@ -22,8 +22,9 @@ import type { OutputsOf } from '../internal/types';
  * type Point = TupleOfResults<[Decoder<number>, Decoder<number>]>; // [number, number]
  * ```
  */
-export type TupleOfResults<T extends readonly [] | readonly Decoder<any>[]> =
-  OutputsOf<T>;
+export type TupleOfResults<
+  T extends readonly [] | readonly Decoder<unknown>[]
+> = OutputsOf<T>;
 
 /**
  * Decoder for tuples with fixed length and types.
@@ -47,7 +48,7 @@ export type TupleOfResults<T extends readonly [] | readonly Decoder<any>[]> =
  * // ] })
  * ```
  */
-export function tuple<T extends readonly [] | readonly Decoder<any>[]>(
+export function tuple<T extends readonly [] | readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<TupleOfResults<T>> {
   return new Decoder<TupleOfResults<T>>(

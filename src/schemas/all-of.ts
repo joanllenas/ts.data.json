@@ -31,7 +31,7 @@ export type UnionToIntersection<U> = UnionToIntersectionOf<U>;
  *
  * @category Internal Types
  */
-export type AllOfOutput<T extends readonly Decoder<any>[]> =
+export type AllOfOutput<T extends readonly Decoder<unknown>[]> =
   IntersectionOfOutputs<T>;
 
 /**
@@ -94,7 +94,7 @@ export type AllOfOutput<T extends readonly Decoder<any>[]> =
  *  trimmedUpperCaseDecoder.decode(' hi '); // Ok('HI')
  * ```
  */
-export function allOf<T extends readonly Decoder<any>[]>(
+export function allOf<T extends readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<AllOfOutput<T>> {
   return new Decoder(allOfFn(decoders.map(Decoder.toDecodeFn)));

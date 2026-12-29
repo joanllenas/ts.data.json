@@ -22,6 +22,7 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [9. number() rejects NaN and Infinity](#9-number-rejects-nan-and-infinity)
   - [10. enumeration() rejects the names of a numeric enum](#10-enumeration-rejects-the-names-of-a-numeric-enum)
   - [11. Input that v4 decoded incorrectly](#11-input-that-v4-decoded-incorrectly)
+  - [12. A custom decoder receives unknown](#12-a-custom-decoder-receives-unknown)
 
 TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted.
 
@@ -336,3 +337,36 @@ These inputs now give the correct result. You need no change, unless your code d
 | `process.env`, a class instance or an object without a prototype in `allOf` | Each decoder after the first one received only the result of the others | Each decoder receives all keys          |
 
 If a result can contain a `__proto__` key, copy it with `{ ...result.value }`. `Object.assign` sets the prototype of the copy instead.
+
+### 12. A custom decoder receives unknown
+
+This is a change of types only. It affects you if you write your own decode functions, with `new JsonDecoder.Decoder(...)` or as a `Decoder<T>` of `ts.data.json/mini`.
+
+In v4, the input of a decode function had the type `any`, so TypeScript did not check how you used it. In v5 it has the type `unknown`.
+
+```typescript
+const lengthDecoder = new JsonDecoder.Decoder<number>(json => JsonDecoder.ok(json.length));
+// v4: compiles, and decode(null) throws a TypeError
+// v5: compile error, 'json' is of type 'unknown'
+```
+
+Check the type before you use the value:
+
+```typescript
+const lengthDecoder = new JsonDecoder.Decoder<number>(json => (typeof json === 'string' ? JsonDecoder.ok(json.length) : JsonDecoder.err([JsonDecoder.customIssue('Expected a string')])));
+```
+
+If you only transform a value, use `map` on an existing decoder instead:
+
+```typescript
+const lengthDecoder = JsonDecoder.string().map(text => text.length);
+```
+
+A decode function whose parameter has another type, such as `(json: string) => ...`, is also a compile error. A decoder can receive any input, so declare the parameter as `unknown`.
+
+`decode()`, `parse()` and `decodePromise()` also take `unknown`. They accept the same arguments as before, so calls to them do not change.
+
+Two inferred types change:
+
+- **`fail()` without a type argument** inside `tuple`, `allOf` or `discriminatedUnion` now gives an output of the type `unknown` instead of `any`. In `discriminatedUnion` and `oneOf`, write `fail<never>('...')` to remove that alternative from the output type.
+- **`FromDecoder`** returns `never` for an object that is not a decoder. In v4 it also accepted an object that only had a similar `decode` method.

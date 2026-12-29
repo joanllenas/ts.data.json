@@ -94,7 +94,7 @@ export type { EmptyObject } from './internal/schemas';
  *
  * @category Core Types
  */
-export type Decoder<T> = (json: any) => Result<T>;
+export type Decoder<T> = (json: unknown) => Result<T>;
 
 /**
  * Extracts the decoded type `T` from a {@link Decoder}.
@@ -329,15 +329,16 @@ export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T> {
  *
  * @category Internal Types
  */
-export type TupleOfResults<T extends readonly [] | readonly Decoder<any>[]> =
-  OutputsOf<T>;
+export type TupleOfResults<
+  T extends readonly [] | readonly Decoder<unknown>[]
+> = OutputsOf<T>;
 
 /**
  * Decoder for fixed-length, fixed-type tuples.
  *
  * @category Data Structures
  */
-export function tuple<T extends readonly [] | readonly Decoder<any>[]>(
+export function tuple<T extends readonly [] | readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<TupleOfResults<T>> {
   return tupleFn(decoders as ReadonlyArray<DecodeFn<any>>) as Decoder<
@@ -350,7 +351,7 @@ export function tuple<T extends readonly [] | readonly Decoder<any>[]>(
  *
  * @category Internal Types
  */
-export type AllOfOutput<T extends readonly Decoder<any>[]> =
+export type AllOfOutput<T extends readonly Decoder<unknown>[]> =
   IntersectionOfOutputs<T>;
 
 /**
@@ -362,7 +363,7 @@ export type AllOfOutput<T extends readonly Decoder<any>[]> =
  *
  * @category Utils
  */
-export function allOf<T extends readonly Decoder<any>[]>(
+export function allOf<T extends readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<AllOfOutput<T>> {
   return allOfFn(decoders as ReadonlyArray<DecodeFn<any>>) as Decoder<
@@ -384,7 +385,7 @@ export function allOf<T extends readonly Decoder<any>[]>(
  * ```
  */
 export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
-export function oneOf<D extends readonly Decoder<any>[]>(
+export function oneOf<D extends readonly Decoder<unknown>[]>(
   decoders: D
 ): Decoder<DecoderOutput<D[number]>>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
@@ -396,7 +397,7 @@ export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
  *
  * @category Utils
  */
-export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
+export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
   discriminant: string,
   mapping: M
 ): Decoder<FromDecoder<M[keyof M]>> {
@@ -463,7 +464,7 @@ export function map<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => O
 ): Decoder<O> {
-  return (json: any) => mapOk(decoder(json), fn);
+  return (json: unknown) => mapOk(decoder(json), fn);
 }
 
 /**
@@ -482,7 +483,7 @@ export function flatMap<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => Decoder<O>
 ): Decoder<O> {
-  return (json: any) => {
+  return (json: unknown) => {
     const result = decoder(json);
     return result.ok ? fn(result.value)(json) : result;
   };

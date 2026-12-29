@@ -147,25 +147,27 @@ export function normalizeFields<D>(
 
 /** @internal */
 export function stringFn(): DecodeFn<string> {
-  return (json: any) =>
+  return (json: unknown) =>
     typeof json === 'string' ? ok(json) : err(primitiveError(json, 'string'));
 }
 
 /** @internal */
 export function numberFn(): DecodeFn<number> {
-  return (json: any) =>
-    Number.isFinite(json) ? ok(json) : err(primitiveError(json, 'number'));
+  return (json: unknown) =>
+    Number.isFinite(json)
+      ? ok(json as number)
+      : err(primitiveError(json, 'number'));
 }
 
 /** @internal */
 export function booleanFn(): DecodeFn<boolean> {
-  return (json: any) =>
+  return (json: unknown) =>
     typeof json === 'boolean' ? ok(json) : err(primitiveError(json, 'boolean'));
 }
 
 /** @internal */
 export function nullFn(): DecodeFn<null> {
-  return (json: any) =>
+  return (json: unknown) =>
     json === null
       ? ok(null)
       : err([
@@ -181,7 +183,7 @@ export function nullFn(): DecodeFn<null> {
 
 /** @internal */
 export function undefinedFn(): DecodeFn<undefined> {
-  return (json: any) =>
+  return (json: unknown) =>
     json === undefined
       ? ok(undefined)
       : err([
@@ -202,7 +204,7 @@ export function constantFn<T>(value: T): DecodeFn<T> {
 
 /** @internal */
 export function succeedFn(): DecodeFn<any> {
-  return (json: any) => ok(json);
+  return (json: unknown) => ok(json);
 }
 
 /** @internal */
@@ -213,7 +215,7 @@ export function failFn<T>(error: string): DecodeFn<T> {
 /** @internal */
 export function literalFn<const T>(value: T): DecodeFn<T> {
   const expected = renderValue(value);
-  return (json: any) =>
+  return (json: unknown) =>
     json === value
       ? ok<T>(value)
       : err<T>([
@@ -249,9 +251,9 @@ export function enumerationFn<E extends string | number>(
 ): DecodeFn<E> {
   const values = enumValues(enumObj);
   const expected = Array.from(values, renderValue).join(', ');
-  return (json: any) =>
+  return (json: unknown) =>
     values.has(json)
-      ? ok<E>(json)
+      ? ok<E>(json as E)
       : err<E>([
           {
             code: 'invalid_enum_value',
@@ -265,7 +267,7 @@ export function enumerationFn<E extends string | number>(
 
 /** @internal */
 export function emptyObjectFn(): DecodeFn<EmptyObject> {
-  return (json: any) =>
+  return (json: unknown) =>
     isObject(json) && Object.keys(json).length === 0
       ? ok(json as EmptyObject)
       : err(objectError(json, 'empty object'));
@@ -277,7 +279,7 @@ export function emptyObjectFn(): DecodeFn<EmptyObject> {
 
 /** @internal */
 export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
-  return (json: any) => {
+  return (json: unknown) => {
     if (Array.isArray(json)) {
       const arr: Array<T> = [];
       const allIssues: DecodingIssue[] = [];
@@ -302,7 +304,7 @@ export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
 /** @internal */
 export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
   const expected = `${decoders.length} items`;
-  return (json: any) => {
+  return (json: unknown) => {
     if (Array.isArray(json)) {
       if (json.length !== decoders.length) {
         return err([
@@ -337,7 +339,7 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
 
 /** @internal */
 export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
-  return (json: any) => {
+  return (json: unknown) => {
     if (isObject(json)) {
       const result: any = {};
       const allIssues: DecodingIssue[] = [];
@@ -367,7 +369,7 @@ export function objectStrictFn<T>(
   // The allowed JSON key for a field is its `fromKey` when it has one, and the TypeScript property name otherwise.
   // Both are already resolved in `sourceKey`, so the set is built once here rather than on every decode
   const allowedKeys = new Set<string>(fields.map(field => field.sourceKey));
-  return (json: any) => {
+  return (json: unknown) => {
     if (isObject(json)) {
       const allIssues: DecodingIssue[] = [];
       for (const key of Object.keys(json)) {
@@ -402,7 +404,7 @@ export function objectStrictFn<T>(
 
 /** @internal */
 export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
-  return (json: any) => {
+  return (json: unknown) => {
     if (isObject(json)) {
       const obj: { [K: string]: V } = {};
       const allIssues: DecodingIssue[] = [];
@@ -430,13 +432,13 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
 
 /** @internal */
 export function optionalFn<T>(decode: DecodeFn<T>): DecodeFn<T | undefined> {
-  return (json: any) =>
+  return (json: unknown) =>
     json === undefined ? ok<undefined>(undefined) : decode(json);
 }
 
 /** @internal */
 export function nullableFn<T>(decode: DecodeFn<T>): DecodeFn<T | null> {
-  return (json: any) => (json === null ? ok<T | null>(null) : decode(json));
+  return (json: unknown) => (json === null ? ok<T | null>(null) : decode(json));
 }
 
 /** @internal */
@@ -444,7 +446,7 @@ export function fallbackFn<T>(
   defaultValue: T,
   decode: DecodeFn<T>
 ): DecodeFn<T> {
-  return (json: any) => {
+  return (json: unknown) => {
     const result = decode(json);
     return result.ok ? result : ok<T>(defaultValue);
   };
@@ -452,12 +454,12 @@ export function fallbackFn<T>(
 
 /** @internal */
 export function lazyFn<T>(mkDecode: () => DecodeFn<T>): DecodeFn<T> {
-  return (json: any) => mkDecode()(json);
+  return (json: unknown) => mkDecode()(json);
 }
 
 /** @internal */
 export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
-  return (json: any) => {
+  return (json: unknown) => {
     const branches: ReadonlyArray<DecodingIssue>[] = [];
     for (let i = 0; i < decoders.length; i++) {
       const result = decoders[i](json);
@@ -527,7 +529,7 @@ function joinAlternatives(issues: DecodingIssue[]): DecodingIssue {
 
 /** @internal */
 export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
-  return (json: any) => {
+  return (json: unknown) => {
     const isObj = isObject(json);
     // Each member receives the input with the earlier results applied, so it can still read keys that no earlier member declared.
     let memberInput = json;
@@ -542,7 +544,7 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
           // `deepMerge` would copy the indexes of an array or a string as keys.
           if (isPlainObject(result.value)) {
             memberInput = deepMerge({
-              target: memberInput,
+              target: memberInput as Record<string, unknown>,
               source: result.value
             });
           }
@@ -615,7 +617,7 @@ export function discriminatedUnionFn(
   const expected = Object.keys(mapping)
     .map(key => JSON.stringify(key))
     .join(', ');
-  return (json: any) => {
+  return (json: unknown) => {
     if (!isObject(json)) {
       return err(objectError(json, 'object'));
     }

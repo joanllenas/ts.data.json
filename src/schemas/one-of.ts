@@ -70,7 +70,7 @@ import type { DecoderOutput } from './all-of';
  * ```
  */
 export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
-export function oneOf<D extends readonly Decoder<any>[]>(
+export function oneOf<D extends readonly Decoder<unknown>[]>(
   decoders: D
 ): Decoder<DecoderOutput<D[number]>>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {

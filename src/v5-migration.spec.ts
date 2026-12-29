@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as JsonDecoder from './index';
+import * as Mini from './mini';
 import {
   expectErrWithIssues,
   expectIssues,
@@ -298,5 +299,57 @@ describe('v5-migration -- input that v4 decoded incorrectly', () => {
     const value = result.ok ? result.value : {};
     expect(Object.keys({ ...value })).toEqual(['__proto__']);
     expect(Object.keys(Object.assign({}, value))).toEqual([]);
+  });
+});
+
+describe('v5-migration -- a custom decoder receives unknown', () => {
+  const issues = [{ message: 'Expected a string', path: [] }];
+
+  it('v4 code no longer compiles, and it throws on input of another type', () => {
+    const lengthDecoder = new JsonDecoder.Decoder<number>(json =>
+      // @ts-expect-error `json` is unknown
+      JsonDecoder.ok(json.length)
+    );
+    expect(() => lengthDecoder.decode(null)).toThrow(TypeError);
+  });
+
+  it('the decoder of the guide checks the type first', () => {
+    const lengthDecoder = new JsonDecoder.Decoder<number>(json =>
+      typeof json === 'string'
+        ? JsonDecoder.ok(json.length)
+        : JsonDecoder.err([JsonDecoder.customIssue('Expected a string')])
+    );
+    expectOk(lengthDecoder.decode('Marty'), 5);
+    expectErrWithIssues(lengthDecoder.decode(null), issues);
+  });
+
+  it('the mini decoder of the guide checks the type first', () => {
+    const lengthDecoder: Mini.Decoder<number> = json =>
+      typeof json === 'string'
+        ? Mini.ok(json.length)
+        : Mini.err([Mini.customIssue('Expected a string')]);
+    expectOk(Mini.decode(lengthDecoder, 'Marty'), 5);
+    expectErrWithIssues(Mini.decode(lengthDecoder, null), issues);
+  });
+
+  it('map() replaces a custom decoder that only transforms a value', () => {
+    const lengthDecoder = JsonDecoder.string().map(text => text.length);
+    expectOk(lengthDecoder.decode('Marty'), 5);
+    expectErrWithIssues(lengthDecoder.decode(null), [
+      { message: 'null is not a valid string', path: [] }
+    ]);
+  });
+
+  it('fail<never>() removes an alternative from the output type', () => {
+    const shapeDecoder = JsonDecoder.discriminatedUnion('kind', {
+      circle: JsonDecoder.object({ radius: JsonDecoder.number() }),
+      square: JsonDecoder.fail<never>('Squares are not supported')
+    });
+    const result = shapeDecoder.decode({ kind: 'circle', radius: 5 });
+    const radius: number = result.ok ? result.value.radius : 0;
+    expect(radius).toBe(5);
+    expectErrWithIssues(shapeDecoder.decode({ kind: 'square' }), [
+      { message: 'Squares are not supported', path: [] }
+    ]);
   });
 });

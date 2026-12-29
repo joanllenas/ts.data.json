@@ -248,3 +248,69 @@ export const foldedResult = J.fold(
   () => false
 );
 export const foldInfers: Exact<typeof foldedResult, boolean> = true;
+
+// --- input positions: unknown, not any ----------------------------------------
+
+export const classCustomDecoder = new J.Decoder<number>(json =>
+  typeof json === 'string' ? J.ok(json.length) : J.err([J.customIssue('')])
+);
+export const miniCustomDecoder: M.Decoder<number> = json =>
+  typeof json === 'string' ? M.ok(json.length) : M.err([M.customIssue('')]);
+
+// @ts-expect-error the input has no known type
+export const classUncheckedInput = new J.Decoder(json => J.ok(json.length));
+// @ts-expect-error the input has no known type
+export const miniUncheckedInput: M.Decoder<number> = json => M.ok(json.length);
+
+const lengthOf = (text: string): J.Result<number> => J.ok(text.length);
+// @ts-expect-error a decoder receives any input, not only a string
+export const classNarrowInput = new J.Decoder(lengthOf);
+// @ts-expect-error a decoder receives any input, not only a string
+export const miniNarrowInput: M.Decoder<number> = lengthOf;
+
+export type EntryPointInput = [
+  Parameters<J.Decoder<string>['decode']>[0],
+  Parameters<J.Decoder<string>['parse']>[0],
+  Parameters<J.Decoder<string>['decodePromise']>[0],
+  Parameters<M.Decoder<string>>[0]
+];
+// `any` passes a comparison with `unknown`, so compare with a type that only `any` extends.
+export const inputIsNotAny: EntryPointInput[number] extends string
+  ? false
+  : true = true;
+
+// --- FromDecoder: only a decoder has an output type ---------------------------
+
+// A schema of another library can have a `decode` method with a compatible result.
+type ForeignSchema = { decode(json: unknown): J.Result<number> };
+export const foreignSchemaIsNotDecoder: Exact<
+  J.FromDecoder<ForeignSchema>,
+  never
+> = true;
+export const narrowFunctionIsNotDecoder: Exact<
+  M.FromDecoder<typeof lengthOf>,
+  never
+> = true;
+
+// --- fail: without a type argument, the output is unknown, not any ------------
+
+export const classTupleWithFail = J.tuple([J.number(), J.fail('')]);
+export const classTupleWithFailInfers: Exact<
+  J.FromDecoder<typeof classTupleWithFail>,
+  [number, unknown]
+> = true;
+export const miniTupleWithFail = M.tuple([M.number(), M.fail('')]);
+export const miniTupleWithFailInfers: Exact<
+  M.FromDecoder<typeof miniTupleWithFail>,
+  [number, unknown]
+> = true;
+
+// `never` removes the alternative from the union.
+export const classUnionWithFail = J.discriminatedUnion('kind', {
+  circle: J.object({ r: J.number() }),
+  square: J.fail<never>('')
+});
+export const classUnionWithFailInfers: Exact<
+  J.FromDecoder<typeof classUnionWithFail>,
+  { r: number }
+> = true;
