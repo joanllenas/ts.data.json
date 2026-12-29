@@ -31,12 +31,15 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [17. oneOf(), fail() and err() have more precise types](#17-oneof-fail-and-err-have-more-precise-types)
   - [18. null() and undefined() are removed](#18-null-and-undefined-are-removed)
   - [19. Node.js 20.19 and TypeScript 5.7 are the minimum versions](#19-nodejs-2019-and-typescript-57-are-the-minimum-versions)
+- [CommonJS Support Ends in v6](#commonjs-support-ends-in-v6)
 
 ## What You Need to Do
 
 Most decoders need no change. The numbers in the tables are links to the sections of this guide.
 
 Before you start, make sure that you have Node.js 20.19 and TypeScript 5.7, or later versions. See [section 19][19].
+
+v5 still supports CommonJS, but it is the last major version that does. See [CommonJS Support Ends in v6](#commonjs-support-ends-in-v6).
 
 ### First, check these cases
 
@@ -610,3 +613,13 @@ v4 did not state minimum versions.
 
 - **Node.js:** `package.json` now declares 20.19 or later. When you install the package with an earlier version, npm shows a warning, and some other package managers stop with an error.
 - **TypeScript:** 4.4 already needed 5.7. In an ES module project with `moduleResolution: nodenext`, an earlier version does not find the decoders. It reports errors such as `Property 'object' does not exist`.
+
+## CommonJS Support Ends in v6
+
+v5 is the last major version that contains a CommonJS build. v6 will contain only ES modules. In v5, you do not need to change how you load the library.
+
+v6 affects you if your code loads the library with `require()`. This includes TypeScript code that is compiled to CommonJS. You can still use `require()` with v6, but it will need these versions and settings:
+
+- **Node.js:** 20.19 or later in the 20.x line, or 22.12 or later. Other versions cannot load an ES module with `require()`.
+- **TypeScript:** 5.8 or later with `module: nodenext`. TypeScript 5.7, or a setting such as `module: node16`, reports the error TS1479.
+- **Jest:** a configuration that supports ES modules. See [ECMAScript Modules](https://jestjs.io/docs/ecmascript-modules) in the Jest documentation.
