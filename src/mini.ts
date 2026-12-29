@@ -84,6 +84,9 @@ export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 /** @category Core Types */
 export type { FromDecoder } from './internal/types';
 
+/** @category Core Types */
+export type { StandardSchemaV1 } from './utils/standard-schema-v1';
+
 /** @category Internal Types */
 export type {
   AllOfOutput,

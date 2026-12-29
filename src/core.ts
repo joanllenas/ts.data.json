@@ -10,6 +10,7 @@ import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 
 export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 export type { FromDecoder } from './internal/types';
+export type { StandardSchemaV1 } from './utils/standard-schema-v1';
 
 /**
  * A decoder that can validate and transform JSON data into strongly typed TypeScript values.

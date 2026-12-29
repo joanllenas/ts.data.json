@@ -15,9 +15,7 @@
   "excludeInternal": true,
   "intentionallyNotExported": [
     "EnumObjectOf",
-    "OptionalKeysOf",
-    "StandardSchemaV1",
-    "StandardSchemaV1.Props"
+    "OptionalKeysOf"
   ],
   "includeVersion": true,
   "theme": "default",

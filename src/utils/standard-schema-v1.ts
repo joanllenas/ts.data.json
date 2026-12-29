@@ -1,9 +1,19 @@
-/** The Standard Schema interface. */
+/**
+ * The [Standard Schema](https://standardschema.dev) interface. It is a copy of the type in `@standard-schema/spec`,
+ * and TypeScript accepts one in place of the other.
+ *
+ * @category Core Types
+ */
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
   /** The Standard Schema properties. */
   readonly '~standard': StandardSchemaV1.Props<Input, Output>;
 }
 
+/**
+ * The types that {@link StandardSchemaV1} uses.
+ *
+ * @category Core Types
+ */
 export declare namespace StandardSchemaV1 {
   /** The Standard Schema properties interface. */
   export interface Props<Input = unknown, Output = Input> {

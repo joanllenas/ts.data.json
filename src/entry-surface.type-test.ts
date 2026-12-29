@@ -22,6 +22,8 @@ export type MainTypeSurface = {
   AllOfOutput: J.AllOfOutput<[J.Decoder<{ a: number }>]>;
   UnionToIntersection: J.UnionToIntersection<{ a: 1 } | { b: 2 }>;
   EmptyObject: J.EmptyObject;
+  StandardSchemaV1: J.StandardSchemaV1<unknown, string>;
+  StandardSchemaV1Props: J.StandardSchemaV1.Props<unknown, string>;
 };
 
 export type MiniTypeSurface = {
@@ -42,6 +44,8 @@ export type MiniTypeSurface = {
   AllOfOutput: M.AllOfOutput<[M.Decoder<{ a: number }>]>;
   UnionToIntersection: M.UnionToIntersection<{ a: 1 } | { b: 2 }>;
   EmptyObject: M.EmptyObject;
+  StandardSchemaV1: M.StandardSchemaV1<unknown, string>;
+  StandardSchemaV1Props: M.StandardSchemaV1.Props<unknown, string>;
 };
 
 // The two Decoder types are deliberately not interchangeable, which is the claim

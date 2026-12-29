@@ -6,7 +6,8 @@ export {
   formatIssue,
   formatIssuePath,
   formatIssues,
-  type FromDecoder
+  type FromDecoder,
+  type StandardSchemaV1
 } from './core';
 
 // Primitives
