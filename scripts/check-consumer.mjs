@@ -67,6 +67,24 @@ export function miniFieldsDecoder<T>(fields: Mini.DecoderObject<T>) {
 export function pageDecoder<T>(item: JsonDecoder.Decoder<T>) {
   return JsonDecoder.object({ item, next: JsonDecoder.optional(item) });
 }
+export function pairDecoder<T extends JsonDecoder.Decoder<unknown>[]>(items: T) {
+  return JsonDecoder.tuple(items);
+}
+export function miniPairDecoder<T extends Mini.Decoder<unknown>[]>(items: T) {
+  return Mini.tuple(items);
+}
+export function withIdDecoder<T>(item: JsonDecoder.Decoder<T>) {
+  return JsonDecoder.allOf([item, JsonDecoder.object({ id: JsonDecoder.number() })]);
+}
+export function miniWithIdDecoder<T>(item: Mini.Decoder<T>) {
+  return Mini.allOf([item, Mini.object({ id: Mini.number() })]);
+}
+export function eventDecoder<T extends Record<string, JsonDecoder.Decoder<unknown>>>(events: T) {
+  return JsonDecoder.discriminatedUnion('type', events);
+}
+export function miniEventDecoder<T extends Record<string, Mini.Decoder<unknown>>>(events: T) {
+  return Mini.discriminatedUnion('type', events);
+}
 `;
 
   for (const { label, type, entry } of [

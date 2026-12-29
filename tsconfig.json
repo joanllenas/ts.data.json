@@ -6,6 +6,7 @@
     "lib": ["ES2022"],
     "declaration": true,
     "declarationMap": true,
+    "stripInternal": true,
     "strict": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,

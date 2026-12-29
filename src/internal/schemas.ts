@@ -22,8 +22,6 @@ import {
 } from '../utils/errors';
 import type { EmptyObject, EnumObjectOf } from './types';
 
-export type { EmptyObject } from './types';
-
 // ---------------------------------------------------------------------------
 // Guards for object input
 // ---------------------------------------------------------------------------

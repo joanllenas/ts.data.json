@@ -6,25 +6,9 @@
 
 import { Decoder } from '../core';
 import { tupleFn } from '../internal/schemas';
-import type { OutputsOf } from '../internal/types';
+import type { TupleOfResults } from '../internal/types';
 
-/**
- * Type-level helper that extracts the type parameters from an array of decoders.
- *
- * Given an array of decoders, this type will produce a tuple type where each element
- * corresponds to the type that each decoder produces.
- *
- * @typeParam T - An array of decoders
- * @category Internal Types
- *
- * @example
- * ```typescript
- * type Point = TupleOfResults<[Decoder<number>, Decoder<number>]>; // [number, number]
- * ```
- */
-export type TupleOfResults<
-  T extends readonly [] | readonly Decoder<unknown>[]
-> = OutputsOf<T>;
+export type { TupleOfResults } from '../internal/types';
 
 /**
  * Decoder for tuples with fixed length and types.

@@ -7,30 +7,9 @@
 import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
-import type { OutputOf } from './internal/types';
-export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 
-/**
- * Extracts the type parameter T from a JsonDecoder.Decoder<T>.
- *
- * This utility type is useful when you want to get the type that a decoder will produce,
- * without having to manually specify it.
- *
- * @example
- * ```typescript
- * const userDecoder = JsonDecoder.object({
- *   id: JsonDecoder.number(),
- *   name: JsonDecoder.string()
- * });
- *
- * // You can extract the type from the decoder:
- * type User = JsonDecoder.FromDecoder<typeof userDecoder>;
- * ```
- *
- * @typeParam D - A JsonDecoder.Decoder type
- * @category Core Types
- */
-export type FromDecoder<D> = OutputOf<D>;
+export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
+export type { FromDecoder } from './internal/types';
 
 /**
  * A decoder that can validate and transform JSON data into strongly typed TypeScript values.

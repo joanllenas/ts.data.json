@@ -30,7 +30,13 @@ export default defineConfig({
         'dist/types',
         { dir: 'dist/types-cjs', moduleFormat: 'cjs' }
       ],
-      exclude: ['**/*.spec.ts', '**/*.type-test.ts']
+      exclude: [
+        '**/*.spec.ts',
+        '**/*.type-test.ts',
+        // Every export of these files is internal, so `stripInternal` leaves an empty declaration.
+        'src/internal/schemas.ts',
+        'src/utils/errors.ts'
+      ]
     })
   ],
   test: {

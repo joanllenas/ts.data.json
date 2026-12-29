@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -97,6 +97,22 @@ describe('published package contract', () => {
       expect(mini.DecodingError).toBe(main.DecodingError);
       expect(() => main.string().parse(1)).toThrow(main.DecodingError);
       expect(new main.DecodingError([]).name).toBe('DecodingError');
+    }
+  });
+
+  it('publishes no declaration with the internal tag', () => {
+    // `check:consumer` detects the opposite error, a tag on a type that a public signature uses.
+    for (const tree of ['dist/types', 'dist/types-cjs']) {
+      const files = readdirSync(resolve(root, tree), {
+        recursive: true,
+        encoding: 'utf8'
+      }).filter(path => /\.d\.c?ts$/.test(path));
+      expect(files.length).toBeGreaterThan(0);
+      expect(
+        files.filter(path =>
+          readFileSync(resolve(root, tree, path), 'utf8').includes('@internal')
+        )
+      ).toEqual([]);
     }
   });
 

@@ -16,10 +16,6 @@
   "intentionallyNotExported": [
     "EnumObjectOf",
     "OptionalKeysOf",
-    "OutputOf",
-    "OutputsOf",
-    "UnionToIntersectionOf",
-    "IntersectionOfOutputs",
     "StandardSchemaV1",
     "StandardSchemaV1.Props"
   ],

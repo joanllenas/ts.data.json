@@ -19,13 +19,13 @@
 import { mapOk, unwrap, type Result } from './utils/result';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
+  AllOfOutput,
+  EmptyObject,
   EnumObjectOf,
+  FromDecoder,
   ObjectOutput,
   OptionalMark,
-  OutputOf,
-  OutputsOf,
-  UnionToIntersectionOf,
-  IntersectionOfOutputs
+  TupleOfResults
 } from './internal/types';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 import {
@@ -53,8 +53,7 @@ import {
   allOfFn,
   discriminatedUnionFn,
   normalizeFields,
-  type FieldSpec,
-  type EmptyObject
+  type FieldSpec
 } from './internal/schemas';
 
 /** @category Results */
@@ -82,11 +81,17 @@ export {
 /** @category Error Handling */
 export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
 
-/** @category Internal Types */
-export type { EmptyObject } from './internal/schemas';
+/** @category Core Types */
+export type { FromDecoder } from './internal/types';
 
 /** @category Internal Types */
-export type { ObjectOutput } from './internal/types';
+export type {
+  AllOfOutput,
+  EmptyObject,
+  ObjectOutput,
+  TupleOfResults,
+  UnionToIntersection
+} from './internal/types';
 
 // ---------------------------------------------------------------------------
 // Core types
@@ -102,31 +107,11 @@ export type { ObjectOutput } from './internal/types';
 export type Decoder<T> = (json: unknown) => Result<T>;
 
 /**
- * Extracts the decoded type `T` from a {@link Decoder}.
- *
- * @category Core Types
- *
- * @example
- * ```ts
- * const user = object({ id: number(), name: string() });
- * type User = FromDecoder<typeof user>; // { id: number; name: string }
- * ```
- */
-export type FromDecoder<D> = OutputOf<D>;
-
-/**
  * Infers the decoded type of a decoder.
  *
  * @category Internal Types
  */
-export type DecoderOutput<D> = OutputOf<D>;
-
-/**
- * Converts a union to an intersection.
- *
- * @category Internal Types
- */
-export type UnionToIntersection<U> = UnionToIntersectionOf<U>;
+export type DecoderOutput<D> = FromDecoder<D>;
 
 // ---------------------------------------------------------------------------
 // Schema builders
@@ -367,15 +352,6 @@ export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T> {
 }
 
 /**
- * Maps each decoder in a tuple to the type it produces.
- *
- * @category Internal Types
- */
-export type TupleOfResults<
-  T extends readonly [] | readonly Decoder<unknown>[]
-> = OutputsOf<T>;
-
-/**
  * Decoder for fixed-length, fixed-type tuples.
  *
  * @category Data Structures
@@ -387,14 +363,6 @@ export function tuple<T extends readonly [] | readonly Decoder<unknown>[]>(
     TupleOfResults<T>
   >;
 }
-
-/**
- * Intersection of every decoder's output in an {@link allOf}.
- *
- * @category Internal Types
- */
-export type AllOfOutput<T extends readonly Decoder<unknown>[]> =
-  IntersectionOfOutputs<T>;
 
 /**
  * Decoder that succeeds only if every decoder succeeds, deep-merging results.
