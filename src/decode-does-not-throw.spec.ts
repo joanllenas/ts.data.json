@@ -102,7 +102,10 @@ const cases: Case[] = [
     name: 'JSON nested deeper than the call stack',
     ...string,
     input: () => parseNestedArray(100_000),
-    message: 'object is not a valid string'
+    // `JSON.stringify` throws for this input in Node.js 24, but not in Node.js 26.
+    message: expect.stringMatching(
+      /^(object|\[{100}\.\.\.) is not a valid string$/
+    )
   },
   {
     name: 'a BigInt in nullValue',
