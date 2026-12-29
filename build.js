@@ -5,7 +5,7 @@ const commonConfig = {
   bundle: true,
   minify: true,
   sourcemap: true,
-  target: ['es2020'],
+  target: ['es2018'], // With es2020, esbuild emits `catch {`, which older browsers cannot parse
   platform: 'node',
   external: ['typescript'], // Add any external dependencies here
   legalComments: 'inline', // Preserve legal comments (including TSDoc)

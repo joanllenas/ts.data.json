@@ -437,7 +437,7 @@ export namespace JsonDecoder {
               const jsonKey = keyMap[key] as string;
               const r = decoders[key].decode(json[jsonKey]);
               if (r.isOk()) {
-                result[key] = r.value;
+                setOwn(result, key, r.value);
               } else {
                 return err<T>(
                   $JsonDecoderErrors.objectJsonKeyError(
@@ -451,7 +451,7 @@ export namespace JsonDecoder {
             } else {
               const r = decoders[key].decode(json[key]);
               if (r.isOk()) {
-                result[key] = r.value;
+                setOwn(result, key, r.value);
               } else {
                 return err<T>(
                   $JsonDecoderErrors.objectError(decoderName, key, r.error)
@@ -512,7 +512,7 @@ export namespace JsonDecoder {
           if (Object.prototype.hasOwnProperty.call(decoders, key)) {
             const r = decoders[key].decode(json[key]);
             if (r.isOk()) {
-              result[key] = r.value;
+              setOwn(result, key, r.value);
             } else {
               return err<T>(
                 $JsonDecoderErrors.objectError(decoderName, key, r.error)
@@ -748,7 +748,10 @@ export namespace JsonDecoder {
           if (Object.prototype.hasOwnProperty.call(json, key)) {
             const result = decoder.decode(json[key]);
             if (result.isOk()) {
-              obj[key] = result.value;
+              // With this key, a copy or a deep merge of the result could change a prototype.
+              if (key !== '__proto__') {
+                obj[key] = result.value;
+              }
             } else {
               return err<{ [K: string]: V }>(
                 $JsonDecoderErrors.dictionaryError(
@@ -1028,22 +1031,48 @@ export namespace JsonDecoder {
   }
 }
 
+/** Adds an own key. A plain assignment to `__proto__` replaces the prototype of the object instead. */
+function setOwn(target: any, key: string, value: unknown): void {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+  } else {
+    target[key] = value;
+  }
+}
+
+/** Some values cannot be rendered, for example `{"toString":null}` with `String` or a deeply nested array. */
+function renderValue(
+  value: any,
+  render: (value: any) => string = JSON.stringify
+): string {
+  try {
+    return render(value);
+  } catch (error) {
+    return typeof value;
+  }
+}
+
 /**
  * @internal
  * Internal namespace for error message formatting.
  */
 export namespace $JsonDecoderErrors {
   export const primitiveError = (value: any, tag: string): string =>
-    `${JSON.stringify(value)} is not a valid ${tag}`;
+    `${renderValue(value)} is not a valid ${tag}`;
 
   export const exactlyError = (json: any, value: any): string =>
-    `${JSON.stringify(json)} is not exactly ${JSON.stringify(value)}`;
+    `${renderValue(json)} is not exactly ${renderValue(value)}`;
 
   export const undefinedError = (json: any): string =>
-    `${JSON.stringify(json)} is not undefined`;
+    `${renderValue(json)} is not undefined`;
 
   export const nullError = (json: any): string =>
-    `${JSON.stringify(json)} is not null`;
+    `${renderValue(json)} is not null`;
 
   export const dictionaryError = (
     decoderName: string,
@@ -1053,7 +1082,7 @@ export namespace $JsonDecoderErrors {
     `<${decoderName}> dictionary decoder failed at key "${key}" with error: ${error}`;
 
   export const oneOfError = (decoderName: string, json: any): string =>
-    `<${decoderName}> decoder failed because ${JSON.stringify(
+    `<${decoderName}> decoder failed because ${renderValue(
       json
     )} can't be decoded with any of the provided oneOf decoders`;
 
@@ -1061,7 +1090,7 @@ export namespace $JsonDecoderErrors {
     decoderName: string,
     invalidValue: any
   ): string =>
-    `<${decoderName}> decoder failed at value "${invalidValue}" which is not in the enum`;
+    `<${decoderName}> decoder failed at value "${renderValue(invalidValue, String)}" which is not in the enum`;
 
   export const objectError = (
     decoderName: string,

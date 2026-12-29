@@ -1381,6 +1381,271 @@ describe('json-decoder', () => {
     });
   });
 
+  // error rendering
+  describe('values that cannot be rendered in the error', () => {
+    enum Color {
+      Red = 'red'
+    }
+    const colorDecoder = JsonDecoder.enumeration<Color>(Color, 'Color');
+    const colorError =
+      '<Color> decoder failed at value "object" which is not in the enum';
+    const noStringConversion = JSON.parse('{ "toString": null }');
+
+    const nestedArray = JSON.parse('['.repeat(100_000) + ']'.repeat(100_000));
+    const circular: any = {};
+    circular.self = circular;
+
+    it('should fail when enumeration cannot convert the value to a string', () => {
+      const inputs = [
+        '{ "toString": null }',
+        '{ "toString": null, "valueOf": null }',
+        '{ "toString": 1, "valueOf": {} }',
+        '[{ "toString": null }]',
+        '[1, [{ "toString": null }]]'
+      ];
+      for (const input of inputs) {
+        expectErrWithMsg(colorDecoder.decode(JSON.parse(input)), colorError);
+      }
+      expectErrWithMsg(colorDecoder.decode(nestedArray), colorError);
+    });
+
+    it('should keep the error of enumeration for other objects and arrays', () => {
+      const texts: Array<[string, string]> = [
+        ['{}', '[object Object]'],
+        ['{ "valueOf": null }', '[object Object]'],
+        ['["green", [1, null]]', 'green,1,'],
+        ['null', 'null']
+      ];
+      for (const [input, text] of texts) {
+        expectErrWithMsg(
+          colorDecoder.decode(JSON.parse(input)),
+          `<Color> decoder failed at value "${text}" which is not in the enum`
+        );
+      }
+    });
+
+    it('should fail when the value is nested too deeply for JSON.stringify', () => {
+      const result = JsonDecoder.string.decode(nestedArray);
+      // `JSON.stringify` throws for this input in Node.js 24, but not in Node.js 26.
+      expect(result.isOk() ? '' : result.error).toMatch(
+        /^(object|\[+\]+) is not a valid string$/
+      );
+    });
+
+    it('should fail in every decoder when JSON.stringify throws', () => {
+      const { succeed } = JsonDecoder;
+      const decoders: Array<[JsonDecoder.Decoder<any>, string]> = [
+        [JsonDecoder.string, 'object is not a valid string'],
+        [JsonDecoder.number, 'object is not a valid number'],
+        [JsonDecoder.boolean, 'object is not a valid boolean'],
+        [JsonDecoder.emptyObject, 'object is not a valid empty object'],
+        [JsonDecoder.array(succeed, 'A'), 'object is not a valid array'],
+        [JsonDecoder.tuple([succeed], 'T'), 'object is not a valid array'],
+        [JsonDecoder.isNull(0), 'object is not null'],
+        [JsonDecoder.isUndefined(0), 'object is not undefined'],
+        [JsonDecoder.isExactly(1), 'object is not exactly 1'],
+        [
+          JsonDecoder.oneOf<any>([JsonDecoder.string], 'O'),
+          "<O> decoder failed because object can't be decoded with any of the provided oneOf decoders"
+        ]
+      ];
+      for (const [decoder, message] of decoders) {
+        expectErrWithMsg(decoder.decode(circular), message);
+      }
+      expectErrWithMsg(
+        JsonDecoder.isExactly(circular).decode(1),
+        '1 is not exactly object'
+      );
+    });
+
+    it('should recover from the error in decoders that wrap another decoder', () => {
+      expectOkWithValue(
+        JsonDecoder.failover(Color.Red, colorDecoder).decode(
+          noStringConversion
+        ),
+        Color.Red
+      );
+      expectOkWithValue(
+        JsonDecoder.oneOf<any>(
+          [colorDecoder, JsonDecoder.succeed],
+          'Color | any'
+        ).decode(noStringConversion),
+        noStringConversion
+      );
+      expectOkWithValue(
+        colorDecoder.mapError(error => error).decode(noStringConversion) as any,
+        colorError
+      );
+      expectOkWithValue(
+        JsonDecoder.failover('', JsonDecoder.string).decode(nestedArray),
+        ''
+      );
+    });
+
+    it('should report the error in decoders that contain another decoder', () => {
+      const json = JSON.parse('{ "color": { "toString": null } }');
+      const fields = { color: colorDecoder };
+      expectErrWithMsg(
+        JsonDecoder.object(fields, 'Car').decode(json),
+        `<Car> decoder failed at key "color" with error: ${colorError}`
+      );
+      expectErrWithMsg(
+        JsonDecoder.objectStrict(fields, 'Car').decode(json),
+        `<Car> decoder failed at key "color" with error: ${colorError}`
+      );
+      expectErrWithMsg(
+        JsonDecoder.dictionary(colorDecoder, 'Colors').decode(json),
+        `<Colors> dictionary decoder failed at key "color" with error: ${colorError}`
+      );
+      expectErrWithMsg(
+        JsonDecoder.array(colorDecoder, 'Colors').decode([json.color]),
+        `<Colors> decoder failed at index "0" with error: ${colorError}`
+      );
+      expectErrWithMsg(
+        JsonDecoder.combine(JsonDecoder.object(fields, 'Car')).decode(json),
+        `<Car> decoder failed at key "color" with error: ${colorError}`
+      );
+    });
+
+    it('should report the error in fold, decodeToPromise and validate', async () => {
+      expect(
+        colorDecoder.fold<string>(
+          color => color,
+          error => error,
+          noStringConversion
+        )
+      ).toBe(colorError);
+      await expect(
+        colorDecoder.decodeToPromise(noStringConversion)
+      ).rejects.toBe(colorError);
+      expectStandardErrWithMsg(
+        colorDecoder['~standard'].validate(noStringConversion),
+        colorError
+      );
+      expectStandardErrWithMsg(
+        colorDecoder['~standard'].validate(nestedArray),
+        colorError
+      );
+    });
+  });
+
+  // `__proto__` keys
+  describe('a "__proto__" key', () => {
+    // `JSON.parse` creates an own key. An object literal would set the prototype.
+    const json = JSON.parse('{ "a": {}, "__proto__": { "isAdmin": true } }');
+    const anyDictionary = JsonDecoder.dictionary(JsonDecoder.succeed, 'Dict');
+    const fields = {
+      a: JsonDecoder.succeed,
+      ['__proto__']: JsonDecoder.succeed
+    };
+    const objectDecoders: Array<[string, JsonDecoder.Decoder<any>]> = [
+      ['object', JsonDecoder.object(fields, 'Obj')],
+      [
+        'object with a key map',
+        JsonDecoder.object<any>(fields, 'Obj', { ['__proto__']: '__proto__' })
+      ],
+      ['objectStrict', JsonDecoder.objectStrict(fields, 'Obj')]
+    ];
+    const dictionaryDecoders: Array<[string, JsonDecoder.Decoder<any>]> = [
+      ['dictionary', anyDictionary],
+      [
+        'combine with dictionaries',
+        JsonDecoder.combine(anyDictionary, anyDictionary)
+      ],
+      [
+        'allOf with dictionaries',
+        JsonDecoder.allOf(anyDictionary, anyDictionary)
+      ]
+    ];
+
+    const expectValue = (value: any, keys: string[], text: string) => {
+      expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+      expect(value.isAdmin).toBe(undefined);
+      expect(Object.keys(value)).toEqual(keys);
+      expect(JSON.stringify(value)).toBe(text);
+    };
+
+    const expectEveryResult = async (
+      decoder: JsonDecoder.Decoder<any>,
+      keys: string[],
+      text: string
+    ) => {
+      const result = decoder.decode(json);
+      expectValue(result.isOk() && result.value, keys, text);
+      expectValue(await decoder.decodeToPromise(json), keys, text);
+      expectValue(
+        decoder.fold(
+          value => value,
+          error => error,
+          json
+        ),
+        keys,
+        text
+      );
+      const standardResult = await decoder['~standard'].validate(json);
+      expectValue(
+        'value' in standardResult && standardResult.value,
+        keys,
+        text
+      );
+    };
+
+    for (const [name, decoder] of objectDecoders) {
+      it(`should be a normal key in the result of ${name} when the decoder declares it`, async () => {
+        await expectEveryResult(
+          decoder,
+          ['a', '__proto__'],
+          '{"a":{},"__proto__":{"isAdmin":true}}'
+        );
+      });
+    }
+
+    for (const [name, decoder] of dictionaryDecoders) {
+      it(`should not be in the result of ${name}`, async () => {
+        await expectEveryResult(decoder, ['a'], '{"a":{}}');
+      });
+    }
+
+    it('should not be in the result of dictionary when its value is a primitive', () => {
+      for (const value of ['2', '"x"', 'true', 'null']) {
+        const result = anyDictionary.decode(
+          JSON.parse(`{ "a": 1, "__proto__": ${value} }`)
+        );
+        expectValue(result.isOk() && result.value, ['a'], '{"a":1}');
+      }
+    });
+
+    it('should make dictionary fail when its value is not valid', () => {
+      expectErrWithMsg(
+        JsonDecoder.dictionary(JsonDecoder.number, 'Dict').decode(
+          JSON.parse('{ "a": 1, "__proto__": "x" }')
+        ),
+        '<Dict> dictionary decoder failed at key "__proto__" with error: "x" is not a valid number'
+      );
+    });
+
+    it('should not change Object.prototype in a deep merge of a dictionary result', () => {
+      const mergeWithoutCheck = (target: any, source: any) => {
+        for (const key in source) {
+          if (source[key] !== null && typeof source[key] === 'object') {
+            target[key] = mergeWithoutCheck(target[key] || {}, source[key]);
+          } else {
+            target[key] = source[key];
+          }
+        }
+        return target;
+      };
+      const result = anyDictionary.decode(json);
+      try {
+        const merged = mergeWithoutCheck({}, result.isOk() && result.value);
+        expect(Object.keys(merged)).toEqual(['a']);
+        expect(({} as any).isAdmin).toBe(undefined);
+      } finally {
+        delete (Object.prototype as any).isAdmin;
+      }
+    });
+  });
+
   // type checker tests
   describe('FromDecoder<D>', () => {
     it('should infer the primitive types', () => {
