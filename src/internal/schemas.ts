@@ -20,7 +20,7 @@ import {
   prependPath,
   renderValue
 } from '../utils/errors';
-import type { EmptyObject } from './types';
+import type { EmptyObject, EnumObjectOf } from './types';
 
 export type { EmptyObject } from './types';
 
@@ -227,15 +227,40 @@ export function literalFn<const T>(value: T): DecodeFn<T> {
         ]);
 }
 
-/** @internal */
-export function enumerationFn<E>(enumObj: object): DecodeFn<E> {
-  return (json: any) => {
-    const enumValue = Object.values(enumObj).find((x: any) => x === json);
-    if (enumValue !== undefined) {
-      return ok<E>(enumValue);
+/**
+ * The distinct values of an enum object, without the member names.
+ * TypeScript adds a key for each numeric value: `enum E { A = 1 }` is `{ A: 1, 1: 'A' }` at runtime.
+ */
+function enumValues(enumObj: Readonly<Record<string, unknown>>): Set<unknown> {
+  const values = new Set<unknown>();
+  for (const [key, value] of Object.entries(enumObj)) {
+    const member = typeof value === 'string' ? enumObj[value] : undefined;
+    const isNameOfNumber = typeof member === 'number' && String(member) === key;
+    if (!isNameOfNumber) {
+      values.add(value);
     }
-    return err<E>(primitiveError(json, 'enum value', 'invalid_enum_value'));
-  };
+  }
+  return values;
+}
+
+/** @internal */
+export function enumerationFn<E extends string | number>(
+  enumObj: EnumObjectOf<E>
+): DecodeFn<E> {
+  const values = enumValues(enumObj);
+  const expected = Array.from(values, renderValue).join(', ');
+  return (json: any) =>
+    values.has(json)
+      ? ok<E>(json)
+      : err<E>([
+          {
+            code: 'invalid_enum_value',
+            message: `${renderValue(json)} is not a valid enum value`,
+            path: [],
+            expected,
+            received: json
+          }
+        ]);
 }
 
 /** @internal */

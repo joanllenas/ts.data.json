@@ -45,7 +45,7 @@ enum Color {
   Blue = 'blue'
 }
 
-const colorDecoder = JsonDecoder.enumeration<Color>(Color);
+const colorDecoder = JsonDecoder.enumeration(Color); // Decoder<Color>
 colorDecoder.decode('red'); // Ok({ value: 'red' })
 
 // A string value keeps its quotes...
@@ -58,9 +58,13 @@ enum Priority {
   High = 2
 }
 
-const priorityDecoder = JsonDecoder.enumeration<Priority>(Priority);
+const priorityDecoder = JsonDecoder.enumeration(Priority);
 priorityDecoder.decode(3);
 // Err({ issues: [{ message: '3 is not a valid enum value', path: [] }] })
+
+// The member names are not values.
+priorityDecoder.decode('Low');
+// Err({ issues: [{ message: '"Low" is not a valid enum value', path: [] }] })
 ```
 
 ## Object Decoding

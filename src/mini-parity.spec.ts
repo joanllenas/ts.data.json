@@ -15,6 +15,11 @@ enum Suit {
   Spades = 'spades'
 }
 
+enum Priority {
+  Low = 1,
+  High = 2
+}
+
 type Case = {
   name: string;
   main: () => J.Decoder<any>;
@@ -82,6 +87,12 @@ const cases: Case[] = [
     main: () => J.enumeration<Suit>(Suit),
     mini: () => M.enumeration<Suit>(Suit),
     inputs: ['hearts', 'spades', 'clubs', null]
+  },
+  {
+    name: 'enumeration of numbers',
+    main: () => J.enumeration(Priority),
+    mini: () => M.enumeration(Priority),
+    inputs: [1, 2, 3, 'Low', '1', null]
   },
   {
     name: 'emptyObject',

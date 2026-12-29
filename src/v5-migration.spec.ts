@@ -264,6 +264,32 @@ describe('v5-migration -- number() rejects NaN and Infinity', () => {
   });
 });
 
+describe('v5-migration -- enumeration() rejects the names of a numeric enum', () => {
+  enum Priority {
+    Low = 1,
+    High = 2
+  }
+
+  it('accepts a value and rejects a name', () => {
+    const priorityDecoder = JsonDecoder.enumeration(Priority);
+    expectOk(priorityDecoder.decode(1), Priority.Low);
+    expectErrWithIssues(priorityDecoder.decode('Low'), [
+      { message: '"Low" is not a valid enum value', path: [] }
+    ]);
+  });
+
+  it('the decoder of the guide converts a name to its value', () => {
+    const priorityNameDecoder = JsonDecoder.enumeration({
+      Low: 'Low',
+      High: 'High'
+    }).map(name => Priority[name]);
+    expectOk(priorityNameDecoder.decode('Low'), Priority.Low);
+    expectErrWithIssues(priorityNameDecoder.decode(1), [
+      { message: '1 is not a valid enum value', path: [] }
+    ]);
+  });
+});
+
 // The three inputs of the table are covered in object-input.spec.ts and ts-data-json.spec.ts.
 describe('v5-migration -- input that v4 decoded incorrectly', () => {
   it('a copy with spread keeps a "__proto__" key, and Object.assign does not', () => {

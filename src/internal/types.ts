@@ -50,6 +50,18 @@ export type IntersectionOfOutputs<T extends readonly unknown[]> =
   UnionToIntersectionOf<OutputOf<T[number]>>;
 
 /**
+ * An enum object whose member values have the type `E`.
+ *
+ * The key is not `string`, because that also matches the index signature `[x: number]: string`,
+ * which TypeScript adds to an enum that has a numeric member. This union matches every member name, but not a number.
+ *
+ * @internal
+ */
+export type EnumObjectOf<E extends string | number> = Readonly<
+  Record<Capitalize<string> | Uncapitalize<string>, E>
+>;
+
+/**
  * The type an `emptyObject` decoder produces. Re-exported by both entry points,
  * so unlike the shapes above it is public API.
  *

@@ -55,6 +55,106 @@ export const classOneOfExplicitHolds: Exact<
   string | number
 > = true;
 
+// --- enumeration: infers the enum type from its argument ---------------------
+
+enum Color {
+  Red = 'red',
+  Blue = 'blue'
+}
+enum Suit {
+  Hearts = 'hearts'
+}
+enum Priority {
+  Low = 1,
+  High = 2
+}
+enum Level {
+  Low = 1
+}
+enum Mixed {
+  One = 1,
+  Two = 'two'
+}
+
+export const miniStringEnum = M.enumeration(Color);
+export const miniStringEnumInfers: Exact<
+  M.FromDecoder<typeof miniStringEnum>,
+  Color
+> = true;
+
+export const classStringEnum = J.enumeration(Color);
+export const classStringEnumInfers: Exact<
+  J.FromDecoder<typeof classStringEnum>,
+  Color
+> = true;
+
+// A numeric enum has an index signature for its member names. The names must not become part of the type.
+export const miniNumericEnum = M.enumeration(Priority);
+export const miniNumericEnumInfers: Exact<
+  M.FromDecoder<typeof miniNumericEnum>,
+  Priority
+> = true;
+
+export const classNumericEnum = J.enumeration(Priority);
+export const classNumericEnumInfers: Exact<
+  J.FromDecoder<typeof classNumericEnum>,
+  Priority
+> = true;
+
+export const classMixedEnum = J.enumeration(Mixed);
+export const classMixedEnumInfers: Exact<
+  J.FromDecoder<typeof classMixedEnum>,
+  Mixed
+> = true;
+
+export const miniConstObject = M.enumeration({ Red: 'red', One: 1 });
+export const miniConstObjectInfers: Exact<
+  M.FromDecoder<typeof miniConstObject>,
+  'red' | 1
+> = true;
+
+export const classConstObject = J.enumeration({ Red: 'red', One: 1 });
+export const classConstObjectInfers: Exact<
+  J.FromDecoder<typeof classConstObject>,
+  'red' | 1
+> = true;
+
+// An explicit type argument still states the target type.
+export const explicitEnums: [
+  J.Decoder<Color>,
+  J.Decoder<Priority>,
+  J.Decoder<Mixed>,
+  M.Decoder<Color>,
+  M.Decoder<Priority>,
+  M.Decoder<Mixed>
+] = [
+  J.enumeration<Color>(Color),
+  J.enumeration<Priority>(Priority),
+  J.enumeration<Mixed>(Mixed),
+  M.enumeration<Color>(Color),
+  M.enumeration<Priority>(Priority),
+  M.enumeration<Mixed>(Mixed)
+];
+
+// @ts-expect-error the type argument is another string enum
+export const classWrongStringEnum = J.enumeration<Color>(Suit);
+// @ts-expect-error the type argument is another string enum
+export const miniWrongStringEnum = M.enumeration<Color>(Suit);
+// @ts-expect-error the type argument is another numeric enum
+export const classWrongNumericEnum = J.enumeration<Priority>(Level);
+// @ts-expect-error the type argument is another numeric enum
+export const miniWrongNumericEnum = M.enumeration<Priority>(Level);
+// @ts-expect-error the type argument is a numeric enum, and the argument is a string enum
+export const classWrongEnumKind = J.enumeration<Priority>(Color);
+// @ts-expect-error the type argument is a numeric enum, and the argument is a string enum
+export const miniWrongEnumKind = M.enumeration<Priority>(Color);
+// @ts-expect-error the type argument does not contain every value
+export const classIncompleteEnum = J.enumeration<Color.Red>(Color);
+// @ts-expect-error a value must be a string or a number
+export const classNoEnum = J.enumeration({ yes: true });
+// @ts-expect-error a value must be a string or a number
+export const miniNoEnum = M.enumeration({ yes: true });
+
 // --- tuple ------------------------------------------------------------------
 
 export const miniTuple = M.tuple([M.number(), M.string()]);

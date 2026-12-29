@@ -20,9 +20,10 @@ This guide covers only the upgrade from v4. To upgrade from an older version, fi
   - [7. parse() and decodePromise() produce a DecodingError](#7-parse-and-decodepromise-produce-a-decodingerror)
   - [8. Object decoders reject built-in types and read only own keys](#8-object-decoders-reject-built-in-types-and-read-only-own-keys)
   - [9. number() rejects NaN and Infinity](#9-number-rejects-nan-and-infinity)
-  - [10. Input that v4 decoded incorrectly](#10-input-that-v4-decoded-incorrectly)
+  - [10. enumeration() rejects the names of a numeric enum](#10-enumeration-rejects-the-names-of-a-numeric-enum)
+  - [11. Input that v4 decoded incorrectly](#11-input-that-v4-decoded-incorrectly)
 
-TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8 and 9 before you upgrade, because they reject input that v4 accepted.
+TypeScript cannot report a change in the input that a decoder accepts. Read sections 3, 8, 9 and 10 before you upgrade, because they reject input that v4 accepted.
 
 ## Breaking Changes
 
@@ -290,7 +291,41 @@ If you need these values, write a decoder that accepts them:
 const anyNumberDecoder = new JsonDecoder.Decoder<number>(json => (typeof json === 'number' ? JsonDecoder.ok(json) : JsonDecoder.err([JsonDecoder.customIssue('Expected a number')])));
 ```
 
-### 10. Input that v4 decoded incorrectly
+### 10. enumeration() rejects the names of a numeric enum
+
+At runtime, a numeric enum also contains the name of each member. In v4, `enumeration()` accepted these names as if they were values. In v5 it accepts only the values. String enums do not change.
+
+```typescript
+enum Priority {
+  Low = 1,
+  High = 2
+}
+
+const priorityDecoder = JsonDecoder.enumeration(Priority);
+
+priorityDecoder.decode(1); // Ok({ value: 1 })
+priorityDecoder.decode('Low');
+// v4: Ok({ value: 'Low' })
+// v5: Err({ issues: [{ message: '"Low" is not a valid enum value', path: [] }] })
+```
+
+If your JSON contains the names, convert each name to its value:
+
+```typescript
+const priorityNameDecoder = JsonDecoder.enumeration({ Low: 'Low', High: 'High' }).map(name => Priority[name]);
+
+priorityNameDecoder.decode('Low'); // Ok({ value: 1 })
+```
+
+**The types are stricter.** Most code needs no change, because `enumeration<Priority>(Priority)` still compiles. TypeScript now reports an error in these cases:
+
+- The type argument does not match the enum, such as `enumeration<Priority>(Color)`.
+- The object contains a value that is not a string or a number.
+- The argument has a wider type, such as a parameter of the type `object`.
+
+The type argument is now optional. `enumeration(Priority)` returns a `Decoder<Priority>`. In v4 it returned a `Decoder<unknown>`.
+
+### 11. Input that v4 decoded incorrectly
 
 These inputs now give the correct result. You need no change, unless your code depends on the old result.
 

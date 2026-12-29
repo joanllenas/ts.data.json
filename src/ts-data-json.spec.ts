@@ -193,13 +193,56 @@ describe('json-decoder', () => {
         { message: '3 is not a valid enum value', path: [] }
       ]);
       expectErrWithIssues(
-        JsonDecoder.enumeration<IntEnum>(OddlyOrderedIntEnum).decode(3),
+        JsonDecoder.enumeration<OddlyOrderedIntEnum>(
+          OddlyOrderedIntEnum
+        ).decode(3),
         [{ message: '3 is not a valid enum value', path: [] }]
       );
       expectErrWithIssues(
         JsonDecoder.enumeration<HeterogeneousEnum>(HeterogeneousEnum).decode(0),
         [{ message: '0 is not a valid enum value', path: [] }]
       );
+    });
+    it('should reject the member names of a numeric enum', () => {
+      expectErrWithIssues(JsonDecoder.enumeration(IntEnum).decode('A'), [
+        { message: '"A" is not a valid enum value', path: [] }
+      ]);
+      expectErrWithIssues(
+        JsonDecoder.enumeration(OddlyOrderedIntEnum).decode('C'),
+        [{ message: '"C" is not a valid enum value', path: [] }]
+      );
+      expectErrWithIssues(
+        JsonDecoder.enumeration(HeterogeneousEnum).decode('X'),
+        [{ message: '"X" is not a valid enum value', path: [] }]
+      );
+    });
+    it('should accept a name that is also the value of another member', () => {
+      enum NameAsValue {
+        A = 1,
+        B = 'A'
+      }
+      expectOk(JsonDecoder.enumeration(NameAsValue).decode('A'), NameAsValue.B);
+    });
+    it('should accept a string value that is the key of a number', () => {
+      // Looks like a numeric enum, but '1' is not a key, so 'B' is a value.
+      const constObject = { A: 'B', B: 1 } as const;
+      expectOk(JsonDecoder.enumeration(constObject).decode('B'), 'B');
+      expectOk(JsonDecoder.enumeration(constObject).decode(1), 1);
+    });
+    it('should list each value once in expected', () => {
+      enum WithAlias {
+        Low = 1,
+        Minimum = Low,
+        High = 2,
+        None = 'none'
+      }
+      expectErrWithIssues(JsonDecoder.enumeration(WithAlias).decode('Low'), [
+        {
+          message: '"Low" is not a valid enum value',
+          path: [],
+          expected: '1, 2, "none"'
+        }
+      ]);
     });
   });
 

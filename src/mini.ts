@@ -19,6 +19,7 @@
 import { mapOk, unwrap, type Result } from './utils/result';
 import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
+  EnumObjectOf,
   OutputOf,
   OutputsOf,
   UnionToIntersectionOf,
@@ -205,10 +206,15 @@ export const literal: <const T>(value: T) => Decoder<T> = literalFn;
 /**
  * Decoder for `enum` values.
  *
+ * Accepts the values of the enum, not its member names.
+ * The output type is inferred from the enum. Pass an explicit type argument to state it instead.
+ *
  * @category Data Structures
  * @function
  */
-export const enumeration: <E>(enumObj: object) => Decoder<E> = enumerationFn;
+export const enumeration: <E extends string | number>(
+  enumObj: EnumObjectOf<E>
+) => Decoder<E> = enumerationFn;
 
 /**
  * Decoder for an empty object (`{}`).

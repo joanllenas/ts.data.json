@@ -110,15 +110,15 @@ const cases: Case[] = [
   },
   {
     name: 'enumeration',
-    main: J.enumeration({ Red: 'red' }),
-    mini: M.enumeration({ Red: 'red' }),
+    main: J.enumeration({ Red: 'red', Blue: 'blue' }),
+    mini: M.enumeration({ Red: 'red', Blue: 'blue' }),
     input: 'green',
     issues: [
       {
         code: 'invalid_enum_value',
         message: '"green" is not a valid enum value',
         path: [],
-        expected: 'enum value',
+        expected: '"red", "blue"',
         received: 'green'
       }
     ]
