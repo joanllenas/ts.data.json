@@ -136,14 +136,14 @@ You can remove a `try`/`catch` that exists only for these inputs.
 
 The text of `message` changes for some inputs. This affects you only if you compare messages.
 
-| Rejected value                   | v4                 | v5                                 |
-| -------------------------------- | ------------------ | ---------------------------------- |
-| `NaN`, `Infinity`                | `null`             | `NaN`, `Infinity`                  |
-| `Symbol('id')`                   | `undefined`        | `Symbol(id)`                       |
-| A function                       | `undefined`        | `function`                         |
-| Text longer than 100 characters  | The complete text  | The first 100 characters and `...` |
-| More than 33 nested levels       | The complete text  | `"..."` for the inner levels       |
-| An `objectStrict` key with a `"` | The key, unescaped | The key, escaped                   |
+| Rejected value                   | v4                                                                      | v5                                 |
+| -------------------------------- | ----------------------------------------------------------------------- | ---------------------------------- |
+| `NaN`, `Infinity`                | `null`                                                                  | `NaN`, `Infinity`                  |
+| `Symbol('id')`                   | `undefined`                                                             | `Symbol(id)`                       |
+| A function                       | `undefined`                                                             | `function`                         |
+| Text longer than 100 characters  | The complete text, or the first 10,000 characters and `...` since 4.4.3 | The first 100 characters and `...` |
+| More than 33 nested levels       | The complete text                                                       | `"..."` for the inner levels       |
+| An `objectStrict` key with a `"` | The key, unescaped                                                      | The key, escaped                   |
 
 The 100-character limit applies to each rendered value, not to the complete message.
 
@@ -155,7 +155,7 @@ These messages have a new text:
 | `enumeration` rejects the value | `"green" is not a valid enum value` | `must be one of "red", "blue", but got "green"`                               |
 | `oneOf` finds no match          | `no alternative matched (tried 2)`  | `no alternative matched (5 is not a valid string or 5 is not a valid object)` |
 
-The list of failures in a `oneOf` message is cut at 1000 characters. The message of the error that `parse()` and `decodePromise()` produce is cut at 10,000 characters.
+The list of failures in a `oneOf` message is cut at 1000 characters. The message of the error that `parse()` and `decodePromise()` produce is cut at 10,000 characters. In v4, it is cut at 1,000,000 characters since 4.4.3.
 
 ### 3. discriminatedUnion rejects an object or array tag
 
