@@ -70,7 +70,7 @@ describe('a rejected value that is nested too deeply for JSON.stringify', () => 
     expect(message.startsWith(before)).toBe(true);
     expect(message.endsWith(after)).toBe(true);
     const rendered = message.slice(before.length, -after.length || undefined);
-    expect(rendered === 'object' || rendered.length > NESTING_DEPTH).toBe(true);
+    expect(rendered === 'object' || rendered.length === 10_003).toBe(true);
   };
 
   const cases: Array<{

@@ -6,6 +6,7 @@
 
 import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
+import { copyFailure, toNestedFn, toPublicFn } from './internal/failures';
 import { formatIssues, type DecodeFn } from './internal/runtime';
 import type { OutputOf } from './internal/types';
 export { formatIssuePath } from './internal/runtime';
@@ -187,14 +188,15 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   map<O>(fn: (value: T) => O): Decoder<O> {
-    return new Decoder<O>((json: any) => {
-      const result = this.decodeFn(json);
-      if (result.isOk()) {
-        return Result.ok(fn(result.value));
-      } else {
-        return Result.err((result as Result.Err<T>).issues);
-      }
-    });
+    const decode = toNestedFn(this.decodeFn);
+    return new Decoder<O>(
+      toPublicFn((json: any) => {
+        const result = decode(json);
+        return result.isOk()
+          ? Result.ok(fn(result.value))
+          : copyFailure(result);
+      })
+    );
   }
 
   /**
@@ -215,13 +217,19 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   flatMap<O>(fn: (value: T) => Decoder<O>): Decoder<O> {
-    return new Decoder<O>((json: any) => {
-      const result = this.decodeFn(json);
-      if (result.isOk()) {
-        return fn(result.value).decode(json);
-      } else {
-        return Result.err((result as Result.Err<T>).issues);
-      }
-    });
+    const decode = toNestedFn(this.decodeFn);
+    return new Decoder<O>(
+      toPublicFn((json: any) => {
+        const result = decode(json);
+        if (!result.isOk()) {
+          return copyFailure(result);
+        }
+        const next = fn(result.value);
+        // A subclass or a test can replace `decode`.
+        return next.decode === Decoder.prototype.decode
+          ? toNestedFn(next.decodeFn)(json)
+          : next.decode(json);
+      })
+    );
   }
 }

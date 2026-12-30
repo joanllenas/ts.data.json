@@ -7,6 +7,7 @@
  * @module
  */
 
+import { cutText } from '../utils/errors';
 import type { DecodingIssue, Result } from '../utils/result';
 
 /**
@@ -41,19 +42,28 @@ export function formatIssuePath(path: ReadonlyArray<string | number>): string {
   }, '');
 }
 
+const MAX_MESSAGE_LENGTH = 1_000_000;
+
 /**
  * Joins a list of issues into a single human-readable message,
  * prefixing each non-root issue with its location.
  * Used by the throwing/promise entry points
  *
+ * A text longer than {@link MAX_MESSAGE_LENGTH} is cut there, and then ends with `...`.
+ *
  * @internal
  */
 export function formatIssues(issues: ReadonlyArray<DecodingIssue>): string {
-  return issues
-    .map(issue =>
-      issue.path.length === 0
-        ? issue.message
-        : `${formatIssuePath(issue.path)}: ${issue.message}`
-    )
-    .join('; ');
+  let text = '';
+  let separator = '';
+  for (const { path, message } of issues) {
+    // Each issue can contain the same long key, so the text of all issues can be too long for a string.
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      break;
+    }
+    const location = path.length === 0 ? '' : `${formatIssuePath(path)}: `;
+    text += separator + location + message;
+    separator = '; ';
+  }
+  return cutText(text, MAX_MESSAGE_LENGTH);
 }

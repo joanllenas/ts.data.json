@@ -1,42 +1,31 @@
-import type { DecodingIssue } from './result';
+import { Err } from './result';
+
+/** The maximum length of the text of one value in a message. */
+const MAX_VALUE_LENGTH = 10_000;
+
+/** @internal */
+export const cutText = (text: string, maxLength: number): string =>
+  text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
 
 /**
- * Renders a value for an issue message. Never throws.
+ * Renders a value for an issue message. Never throws, and cuts the text at {@link MAX_VALUE_LENGTH} characters.
  *
  * @internal
  */
 export const renderValue = (value: unknown): string => {
   try {
     // `JSON.stringify` returns undefined for some values, such as `undefined` and a function.
-    return String(JSON.stringify(value));
+    return cutText(String(JSON.stringify(value)), MAX_VALUE_LENGTH);
   } catch {
     // Too deeply nested, circular, or contains a BigInt.
     return typeof value;
   }
 };
 
-/** @internal */
-export const primitiveError = (value: any, tag: string): DecodingIssue[] => [
-  { message: `${renderValue(value)} is not a valid ${tag}`, path: [] }
-];
-
-/** @internal */
-export const prependPath = (
-  issues: ReadonlyArray<DecodingIssue>,
-  segment: string | number
-): DecodingIssue[] =>
-  issues.map(issue => ({ ...issue, path: [segment, ...issue.path] }));
-
 /**
- * Appends one issue at a time. `target.push(...issues)` throws a RangeError when the list is very long.
+ * Creates the failure of a decoder that expected something else, for example `a valid string`.
  *
  * @internal
  */
-export const appendIssues = (
-  target: DecodingIssue[],
-  issues: ReadonlyArray<DecodingIssue>
-): void => {
-  for (const issue of issues) {
-    target.push(issue);
-  }
-};
+export const rejectValue = (value: unknown, expected: string): Err<any> =>
+  new Err([{ message: `${renderValue(value)} is not ${expected}`, path: [] }]);
