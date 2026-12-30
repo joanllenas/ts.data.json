@@ -14,12 +14,8 @@
   "excludeProtected": true,
   "excludeInternal": true,
   "intentionallyNotExported": [
-    "OutputOf",
-    "OutputsOf",
-    "UnionToIntersectionOf",
-    "IntersectionOfOutputs",
-    "StandardSchemaV1",
-    "StandardSchemaV1.Props"
+    "EnumObjectOf",
+    "OptionalKeysOf"
   ],
   "includeVersion": true,
   "theme": "default",
@@ -58,7 +54,7 @@
   "projectDocuments": [
     "assets/documents/basic-usage.md",
     "assets/documents/advanced-usage.md",
-    "assets/documents/v4-migration.md"
+    "assets/documents/v5-migration.md"
   ],
   "customFooterHtml": "<a href='https://github.com/joanllenas/ts.data.json' title='ts.data.json on GitHub'><img class='github-img' width='24' height='24' /></a>",
   "customCss": "assets/css/custom.css",

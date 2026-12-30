@@ -1,334 +1,484 @@
 import { describe, expect, it } from 'vitest';
 import * as J from './index';
 import * as M from './mini';
+import { expectErrWithIssues, expectOk } from '../test/assert-result';
 
-// Output of `JSON.parse` that made `decode()` throw in 4.4.1.
+// Inputs that made `decode()` throw in 4.x, and inputs that need special rendering in the message.
 // Every case runs through both entry points.
 
+type Schemas = Pick<
+  typeof J,
+  | 'array'
+  | 'enumeration'
+  | 'literal'
+  | 'nullValue'
+  | 'object'
+  | 'objectStrict'
+  | 'string'
+  | 'undefinedValue'
+>;
+
+type Case = {
+  name: string;
+  main: () => J.Decoder<unknown>;
+  mini: () => M.Decoder<unknown>;
+  input: () => unknown;
+  message: string;
+  /** The default is the root. */
+  path?: string[];
+};
+
 /** The two `Decoder` types are incompatible on purpose, so the shared schema calls need one cast. */
-const both = (build: (schemas: typeof J) => J.Decoder<unknown>) => ({
-  main: build(J),
-  mini: build(M as unknown as typeof J) as unknown as M.Decoder<unknown>
+const both = (
+  build: (schemas: Schemas) => J.Decoder<unknown>
+): Pick<Case, 'main' | 'mini'> => ({
+  main: () => build(J),
+  mini: () => build(M as unknown as Schemas) as unknown as M.Decoder<unknown>
 });
 
-type Decoders = ReturnType<typeof both>;
+const createCircular = () => {
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  return circular;
+};
 
-/** The issues that each entry point returns for the same input. */
-const issuesOf = ({ main, mini }: Decoders, json: unknown) =>
-  [main.decode(json), M.decode(mini, json)].map(result =>
-    result.isOk() ? [] : result.issues
-  );
+const parseNestedArray = (depth: number): unknown =>
+  JSON.parse('['.repeat(depth) + ']'.repeat(depth));
 
-const NESTING_DEPTH = 100_000;
-const nestedArray = JSON.parse(
-  '['.repeat(NESTING_DEPTH) + ']'.repeat(NESTING_DEPTH)
-);
-const nestedObject = JSON.parse(
-  '{"a":'.repeat(NESTING_DEPTH) + '1' + '}'.repeat(NESTING_DEPTH)
-);
+const createRevokedProxy = () => {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  return proxy;
+};
 
-const ISSUE_COUNT = 200_000;
-const manyNumbers = JSON.parse(`[${Array(ISSUE_COUNT).fill(1).join(',')}]`);
+const string = both(schemas => schemas.string());
 
-const union = both(schemas =>
-  schemas.discriminatedUnion('kind', {
-    circle: schemas.object({ radius: schemas.number() })
-  })
-);
-
-describe('a discriminatedUnion tag that cannot be converted to a string', () => {
-  const tags = [
-    '{"toString":null}',
-    '{"toString":1,"valueOf":2}',
-    '[{"toString":null}]'
-  ];
-
-  for (const tag of tags) {
-    it(`returns an Err for ${tag}`, () => {
-      const json = JSON.parse(`{"kind":${tag},"radius":1}`);
-      for (const issues of issuesOf(union, json)) {
-        expect(issues).toEqual([
-          {
-            message: `"kind" must be one of "circle", but got ${tag}`,
-            path: ['kind']
-          }
-        ]);
+const cases: Case[] = [
+  {
+    name: 'a BigInt',
+    ...string,
+    input: () => 10n,
+    message: '10n is not a valid string'
+  },
+  {
+    name: 'an object that contains a BigInt',
+    ...string,
+    input: () => ({ id: 10n }),
+    message: 'object is not a valid string'
+  },
+  {
+    name: 'a circular object',
+    ...string,
+    input: createCircular,
+    message: 'object is not a valid string'
+  },
+  {
+    name: 'a toJSON that throws',
+    ...string,
+    input: () => ({
+      toJSON() {
+        throw new Error('toJSON');
       }
+    }),
+    message: 'object is not a valid string'
+  },
+  {
+    name: 'a getter that throws, when no decoder reads it',
+    ...string,
+    input: () => ({
+      get id() {
+        throw new Error('getter');
+      }
+    }),
+    message: 'object is not a valid string'
+  },
+  {
+    name: 'a revoked proxy',
+    ...string,
+    input: createRevokedProxy,
+    message: 'object is not a valid string'
+  },
+  {
+    name: 'JSON nested deeper than the call stack',
+    ...string,
+    input: () => parseNestedArray(100_000),
+    message: `${'['.repeat(34)}"..."${']'.repeat(34)} is not a valid string`
+  },
+  {
+    name: 'a BigInt in nullValue',
+    ...both(schemas => schemas.nullValue()),
+    input: () => 1n,
+    message: '1n is not null'
+  },
+  {
+    name: 'a BigInt in undefinedValue',
+    ...both(schemas => schemas.undefinedValue()),
+    input: () => 1n,
+    message: '1n is not undefined'
+  },
+  {
+    name: 'a BigInt in enumeration',
+    ...both(schemas => schemas.enumeration({ A: 'a' })),
+    input: () => 1n,
+    message: 'must be one of "a", but got 1n'
+  },
+  {
+    name: 'a BigInt literal',
+    ...both(schemas => schemas.literal(1n)),
+    input: () => 1,
+    message: '1 is not exactly 1n'
+  },
+  {
+    name: 'NaN',
+    ...string,
+    input: () => NaN,
+    message: 'NaN is not a valid string'
+  },
+  {
+    name: 'Infinity',
+    ...string,
+    input: () => -Infinity,
+    message: '-Infinity is not a valid string'
+  },
+  {
+    name: 'a symbol',
+    ...string,
+    input: () => Symbol('id'),
+    message: 'Symbol(id) is not a valid string'
+  },
+  {
+    name: 'a function',
+    ...string,
+    input: () => () => 1,
+    message: 'function is not a valid string'
+  },
+  {
+    name: 'a Date',
+    ...string,
+    input: () => new Date(0),
+    message: '"1970-01-01T00:00:00.000Z" is not a valid string'
+  },
+  {
+    name: 'a string longer than the limit',
+    ...both(schemas => schemas.nullValue()),
+    input: () => 'a'.repeat(1_000_000),
+    message: `"${'a'.repeat(99)}... is not null`
+  },
+  {
+    name: 'an unknown key longer than the limit',
+    ...both(schemas => schemas.objectStrict({})),
+    input: () => ({ ['k'.repeat(1_000_000)]: 1 }),
+    message: `Unknown key "${'k'.repeat(99)}... found in strict object`,
+    path: ['k'.repeat(1_000_000)]
+  }
+];
+
+describe('decode() returns an Err for', () => {
+  for (const { name, main, mini, input, message, path = [] } of cases) {
+    it(name, () => {
+      const expected = [{ message, path }];
+      expectErrWithIssues(main().decode(input()), expected);
+      expectErrWithIssues(M.decode(mini(), input()), expected);
     });
   }
 
-  it('still accepts an array that converts to a known tag', () => {
-    const json = JSON.parse('{"kind":["circle"],"radius":1}');
-    expect(union.main.decode(json)).toEqual(J.ok({ radius: 1 }));
-    expect(M.decode(union.mini, json)).toEqual(M.ok({ radius: 1 }));
-  });
-});
-
-describe('a rejected value that is nested too deeply for JSON.stringify', () => {
-  // `JSON.stringify` throws for these values in Node.js 24, but not in Node.js 26.
-  const expectRendered = (message: string, before: string, after: string) => {
-    expect(message.startsWith(before)).toBe(true);
-    expect(message.endsWith(after)).toBe(true);
-    const rendered = message.slice(before.length, -after.length || undefined);
-    expect(rendered === 'object' || rendered.length === 10_003).toBe(true);
-  };
-
-  const cases: Array<{
-    name: string;
-    decoders: Decoders;
-    json: unknown;
-    before?: string;
-    after: string;
-  }> = [
-    {
-      name: 'string',
-      decoders: both(schemas => schemas.string()),
-      json: nestedArray,
-      after: ' is not a valid string'
-    },
-    {
-      name: 'number',
-      decoders: both(schemas => schemas.number()),
-      json: nestedArray,
-      after: ' is not a valid number'
-    },
-    {
-      name: 'boolean',
-      decoders: both(schemas => schemas.boolean()),
-      json: nestedArray,
-      after: ' is not a valid boolean'
-    },
-    {
-      name: 'nullValue',
-      decoders: both(schemas => schemas.nullValue()),
-      json: nestedArray,
-      after: ' is not null'
-    },
-    {
-      name: 'undefinedValue',
-      decoders: both(schemas => schemas.undefinedValue()),
-      json: nestedArray,
-      after: ' is not undefined'
-    },
-    {
-      name: 'literal',
-      decoders: both(schemas => schemas.literal('circle')),
-      json: nestedArray,
-      after: ' is not exactly "circle"'
-    },
-    {
-      name: 'enumeration',
-      decoders: both(schemas => schemas.enumeration({ A: 'a' })),
-      json: nestedArray,
-      after: ' is not a valid enum value'
-    },
-    {
-      name: 'emptyObject',
-      decoders: both(schemas => schemas.emptyObject()),
-      json: nestedObject,
-      after: ' is not a valid empty object'
-    },
-    {
-      name: 'array',
-      decoders: both(schemas => schemas.array(schemas.string())),
-      json: nestedObject,
-      after: ' is not a valid array'
-    },
-    {
-      name: 'tuple',
-      decoders: both(schemas => schemas.tuple([schemas.string()])),
-      json: nestedObject,
-      after: ' is not a valid tuple'
-    },
-    {
-      name: 'object',
-      decoders: both(schemas => schemas.object({ a: schemas.string() })),
-      json: nestedArray,
-      after: ' is not a valid object'
-    },
-    {
-      name: 'objectStrict',
-      decoders: both(schemas => schemas.objectStrict({ a: schemas.string() })),
-      json: nestedArray,
-      after: ' is not a valid object'
-    },
-    {
-      name: 'record',
-      decoders: both(schemas => schemas.record(schemas.string())),
-      json: nestedArray,
-      after: ' is not a valid object'
-    },
-    {
-      name: 'discriminatedUnion',
-      decoders: union,
-      json: nestedArray,
-      after: ' is not a valid object'
-    },
-    {
-      name: 'the tag of a discriminatedUnion, as an array',
-      decoders: union,
-      json: { kind: nestedArray },
-      before: '"kind" must be one of "circle", but got ',
-      after: ''
-    },
-    {
-      name: 'the tag of a discriminatedUnion, as an object',
-      decoders: union,
-      json: { kind: nestedObject },
-      before: '"kind" must be one of "circle", but got ',
-      after: ''
-    }
-  ];
-
-  for (const { name, decoders, json, before = '', after } of cases) {
-    it(`returns an Err for ${name}`, () => {
-      for (const issues of issuesOf(decoders, json)) {
-        expect(issues.length).toBe(1);
-        expectRendered(issues[0].message, before, after);
-      }
-    });
-  }
-});
-
-describe('a literal that JSON.stringify cannot render', () => {
-  it('returns an Err for a BigInt literal', () => {
-    const decoders = both(schemas => schemas.literal(1n));
-    for (const issues of issuesOf(decoders, JSON.parse('1'))) {
-      expect(issues).toEqual([
-        { message: '1 is not exactly bigint', path: [] }
-      ]);
+  it('more issues than a function call accepts as arguments', () => {
+    const count = 200_000;
+    const json = { items: new Array(count).fill(1) };
+    const mainResult = J.object({ items: J.array(J.string()) }).decode(json);
+    const miniResult = M.decode(M.object({ items: M.array(M.string()) }), json);
+    for (const result of [mainResult, miniResult]) {
+      const issues = result.ok ? [] : result.issues;
+      expect(issues.length).toBe(count);
+      expect(issues[count - 1].path).toEqual(['items', count - 1]);
     }
   });
 });
 
-describe('more issues than a function call accepts as arguments', () => {
-  const cases: Array<{
-    name: string;
-    decoders: Decoders;
-    json: unknown;
-    path: Array<string | number>;
-  }> = [
-    {
-      name: 'array',
-      decoders: both(schemas => schemas.array(schemas.array(schemas.string()))),
-      json: [manyNumbers],
-      path: [0]
-    },
-    {
-      name: 'tuple',
-      decoders: both(schemas =>
-        schemas.tuple([schemas.array(schemas.string())])
-      ),
-      json: [manyNumbers],
-      path: [0]
-    },
-    {
-      name: 'object',
-      decoders: both(schemas =>
-        schemas.object({ items: schemas.array(schemas.string()) })
-      ),
-      json: { items: manyNumbers },
-      path: ['items']
-    },
-    {
-      name: 'objectStrict',
-      decoders: both(schemas =>
-        schemas.objectStrict({ items: schemas.array(schemas.string()) })
-      ),
-      json: { items: manyNumbers },
-      path: ['items']
-    },
-    {
-      name: 'record',
-      decoders: both(schemas =>
-        schemas.record(schemas.array(schemas.string()))
-      ),
-      json: { items: manyNumbers },
-      path: ['items']
-    },
-    {
-      name: 'allOf',
-      decoders: both(schemas =>
-        schemas.allOf([schemas.succeed(), schemas.array(schemas.string())])
-      ),
-      json: manyNumbers,
-      path: []
-    }
+describe('allOf', () => {
+  it('returns an Err for more issues than a function call accepts as arguments', () => {
+    const count = 200_000;
+    const result = J.allOf([J.array(J.string()), J.array(J.string())]).decode(
+      new Array(count).fill(1)
+    );
+    expect(result.ok ? 0 : result.issues.length).toBe(count * 2);
+  });
+});
+
+describe('discriminatedUnion tags', () => {
+  const mainUnion = J.discriminatedUnion('kind', {
+    circle: J.object({ radius: J.number() })
+  });
+  const miniUnion = M.discriminatedUnion('kind', {
+    circle: M.object({ radius: M.number() })
+  });
+
+  const rejectedTags: Array<[string, unknown, string]> = [
+    ['an array', ['circle'], '["circle"]'],
+    [
+      'an object that cannot be converted to a string',
+      { toString: null },
+      '{"toString":null}'
+    ],
+    ['an object with a null prototype', Object.create(null), '{}'],
+    ['a BigInt', 1n, '1n']
   ];
 
-  for (const { name, decoders, json, path } of cases) {
-    it(`returns an Err for ${name}`, () => {
-      for (const issues of issuesOf(decoders, json)) {
-        expect(issues.length).toBe(ISSUE_COUNT);
-        expect(issues[0]).toEqual({
-          message: '1 is not a valid string',
-          path: [...path, 0]
-        });
-        expect(issues[ISSUE_COUNT - 1]).toEqual({
-          message: '1 is not a valid string',
-          path: [...path, ISSUE_COUNT - 1]
-        });
-      }
+  for (const [name, kind, rendered] of rejectedTags) {
+    it(`rejects ${name}`, () => {
+      const json = { kind, radius: 1 };
+      const expected = [
+        {
+          message: `"kind" must be one of "circle", but got ${rendered}`,
+          path: ['kind']
+        }
+      ];
+      expectErrWithIssues(mainUnion.decode(json), expected);
+      expectErrWithIssues(M.decode(miniUnion, json), expected);
     });
   }
+
+  it('still accepts boolean and number tags', () => {
+    const responses = J.discriminatedUnion('tag', {
+      true: J.object({ data: J.string() }),
+      1: J.object({ code: J.number() })
+    });
+    expectOk(responses.decode({ tag: true, data: 'x' }), { data: 'x' });
+    expectOk(responses.decode({ tag: 1, code: 2 }), { code: 2 });
+  });
 });
 
 describe('the other entry points report the failure', () => {
-  const cases: Array<{ name: string; decoders: Decoders; json: unknown }> = [
-    {
-      name: 'a tag that cannot be converted to a string',
-      decoders: union,
-      json: JSON.parse('{"kind":{"toString":null}}')
-    },
-    {
-      name: 'a value that is nested too deeply',
-      decoders: both(schemas => schemas.string()),
-      json: nestedArray
-    },
-    {
-      name: 'too many issues for one function call',
-      decoders: both(schemas => schemas.array(schemas.array(schemas.string()))),
-      json: [manyNumbers]
+  it('parse() throws the formatted issues', () => {
+    expect(() => J.string().parse(10n)).toThrow('10n is not a valid string');
+    expect(() => M.parse(M.string(), 10n)).toThrow('10n is not a valid string');
+  });
+
+  it('Standard Schema validate() returns issues', () => {
+    const expected = {
+      issues: [{ message: '10n is not a valid string', path: undefined }]
+    };
+    expect(J.string()['~standard'].validate(10n)).toEqual(expected);
+    expect(M.toStandardSchema(M.string())['~standard'].validate(10n)).toEqual(
+      expected
+    );
+  });
+});
+
+describe('a long key with many wrong items', () => {
+  // Each issue contains the key, so the text of all issues is much longer than the input.
+  const longKey = 'k'.repeat(65_000);
+  const createInput = (itemCount: number): unknown =>
+    JSON.parse(JSON.stringify({ [longKey]: Array(itemCount).fill(1) }));
+
+  it('parse() throws a DecodingError with all issues and a message that is cut', () => {
+    const input = createInput(32_000);
+    for (const parse of [
+      () => J.record(J.array(J.string())).parse(input),
+      () => M.parse(M.record(M.array(M.string())), input)
+    ]) {
+      let thrown: unknown;
+      try {
+        parse();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(J.DecodingError);
+      const { issues, message } = thrown as J.DecodingError;
+      expect(issues).toHaveLength(32_000);
+      expect(message).toBe(`${'k'.repeat(10_000)}...`);
     }
-  ];
+  });
 
-  for (const { name, decoders, json } of cases) {
-    const { main, mini } = decoders;
+  // With the path as text in a map, this needs more time than the limit of the test runner.
+  it('oneOf groups the failures by path in a short time', () => {
+    const input = createInput(4_000);
+    const main = J.oneOf([
+      J.record(J.array(J.string())),
+      J.record(J.array(J.boolean()))
+    ]);
+    const mini = M.oneOf([
+      M.record(M.array(M.string())),
+      M.record(M.array(M.boolean()))
+    ]);
+    for (const result of [main.decode(input), M.decode(mini, input)]) {
+      const [issue] = result.ok ? [] : result.issues;
+      expect(issue.alternatives).toHaveLength(4_000);
+      expect(issue.alternatives?.[3_999]).toMatchObject({
+        message: '1 is not a valid string or 1 is not a valid boolean',
+        path: [longKey, 3_999]
+      });
+    }
+  });
+});
 
-    // `cause` tells the error of `parse()` from a TypeError or a RangeError.
-    const causeLength = (error: unknown) =>
-      ((error as Error).cause as unknown[] | undefined)?.length;
+describe('deep input with many wrong items', () => {
+  const DEPTH = 300;
+  const WRONG_ITEMS = 1_500;
 
-    it(`parse() throws the issues for ${name}`, () => {
-      const [{ length }] = issuesOf(decoders, json);
-      for (const parse of [() => main.parse(json), () => M.parse(mini, json)]) {
-        let thrown: unknown;
-        try {
-          parse();
-        } catch (error) {
-          thrown = error;
-        }
-        expect(causeLength(thrown)).toBe(length);
-      }
-    });
+  type TreeNode = { value: string; children?: TreeNode[] };
+  const mainTree: J.Decoder<TreeNode> = J.object<TreeNode>({
+    value: J.string(),
+    children: J.optional(J.array(J.lazy(() => mainTree)))
+  });
+  const miniTree: M.Decoder<TreeNode> = M.object<TreeNode>({
+    value: M.string(),
+    children: M.optional(M.array(M.lazy(() => miniTree)))
+  });
 
-    it(`decodePromise() rejects with the issues for ${name}`, async () => {
-      const [{ length }] = issuesOf(decoders, json);
-      for (const promise of [
-        main.decodePromise(json),
-        M.decodePromise(mini, json)
-      ]) {
-        const rejection = await promise.catch((error: unknown) => error);
-        expect(causeLength(rejection)).toBe(length);
-      }
-    });
-
-    it(`Standard Schema validate() returns the issues for ${name}`, async () => {
-      const [{ length }] = issuesOf(decoders, json);
-      for (const schema of [main, M.toStandardSchema(mini)]) {
-        const result = await schema['~standard'].validate(json);
-        expect(result.issues?.length).toBe(length);
-      }
-    });
+  let input: unknown = {
+    value: 'leaf',
+    children: Array.from({ length: WRONG_ITEMS }, () => ({ value: 1 }))
+  };
+  for (let level = 0; level < DEPTH; level++) {
+    input = { value: 'node', children: [input] };
   }
+
+  // When each level copies the paths of all issues, this needs more time than the limit of the test runner.
+  it('is decoded in a short time, with complete paths', () => {
+    const pathToLeaf = Array.from({ length: DEPTH }, () => [
+      'children',
+      0
+    ]).flat();
+    for (const result of [mainTree.decode(input), M.decode(miniTree, input)]) {
+      const issues = result.ok ? [] : result.issues;
+      expect(issues).toHaveLength(WRONG_ITEMS);
+      expect(issues[WRONG_ITEMS - 1]).toStrictEqual({
+        code: 'invalid_type',
+        message: '1 is not a valid string',
+        path: [...pathToLeaf, 'children', WRONG_ITEMS - 1, 'value'],
+        expected: 'string',
+        received: 1
+      });
+    }
+  });
+});
+
+describe('the text of a rejected value', () => {
+  const textOf = (value: unknown): string => {
+    const result = J.nullValue().decode(value);
+    return result.ok
+      ? ''
+      : result.issues[0].message.replace(/ is not null$/, '');
+  };
+  const cut = (text: string): string =>
+    text.length > 100 ? `${text.slice(0, 100)}...` : text;
+
+  it.each<[string, unknown]>([
+    ['empty values', [{}, [], '']],
+    ['nested values', { a: [1, -0, 1.5, 1e21, true, null], b: { c: 'd' } }],
+    ['text that needs an escape', ['"', '\\', '\n', '\u2028', '\ud800', 'é']],
+    ['a key that needs an escape', { 'a"b\n': 1 }],
+    [
+      'values that JSON does not contain',
+      [undefined, () => 1, Symbol('a'), NaN]
+    ],
+    ['properties that JSON leaves out', { a: undefined, b: () => 1, c: 2 }],
+    ['an array with an empty position', [1, , 3]],
+    ['toJSON', { date: new Date(0), own: { toJSON: () => ({ x: 1 }) } }],
+    ['a property toJSON that is not a function', { toJSON: 1 }],
+    [
+      'a class instance',
+      new (class {
+        x = 1;
+      })()
+    ],
+    [
+      'a Map and an object without a prototype',
+      [new Map(), Object.create(null)]
+    ],
+    ['a text of 98 characters', 'x'.repeat(98)],
+    ['a text of 99 characters', 'x'.repeat(99)],
+    ['100 characters', [Array(49).fill(1)]],
+    ['101 characters', Array(50).fill(1)],
+    ['a long text in an object', { a: { b: 'x'.repeat(200) }, c: 1 }],
+    [
+      'a small value with many keys',
+      Object.fromEntries('abcdefghijklmnopqrst'.split('').map(key => [key, 1]))
+    ],
+    [
+      'a large value with many keys',
+      Object.fromEntries(
+        Array.from({ length: 500 }, (_, i) => [`k${i}`, { i }])
+      )
+    ],
+    ['a long key', { ['k'.repeat(200)]: 1 }],
+    ['many values after a long one', ['x'.repeat(95), 1, 2, 3, 4, 5]],
+    ['a pair of code units at the limit', ['x'.repeat(97) + '\u{1f600}']]
+  ])('is the start of its JSON text: %s', (_, value) => {
+    expect(textOf(value)).toBe(cut(JSON.stringify(value) ?? 'undefined'));
+  });
+
+  it('is complete for 33 nested levels, and shows a deeper value as "..."', () => {
+    const nest = (depth: number): unknown =>
+      JSON.parse('['.repeat(depth) + '1' + ']'.repeat(depth));
+    expect(textOf(nest(33))).toBe(JSON.stringify(nest(33)));
+    expect(textOf(nest(34))).toBe(`${'['.repeat(34)}"..."${']'.repeat(34)}`);
+  });
+
+  // `string()` rejects the value at each level. With the complete JSON text, this needs more time than the limit of the test runner.
+  it('is created in a short time for a large value in a recursive oneOf', () => {
+    const DEPTH = 1_000;
+    const KEY_COUNT = 20_000;
+    const main: J.Decoder<unknown> = J.oneOf<unknown>([
+      J.string(),
+      J.array(J.lazy(() => main)),
+      J.record(J.number())
+    ]);
+    const mini: M.Decoder<unknown> = M.oneOf<unknown>([
+      M.string(),
+      M.array(M.lazy(() => mini)),
+      M.record(M.number())
+    ]);
+    let input: unknown = Object.fromEntries([
+      // Not a function, so it must not select the complete JSON text.
+      ['toJSON', 0],
+      ...Array.from({ length: KEY_COUNT }, (_, index) => [
+        `key ${index}`,
+        index
+      ])
+    ]);
+    for (let level = 0; level < DEPTH; level++) {
+      input = [input];
+    }
+    expect(main.decode(input).ok).toBe(true);
+    expect(M.decode(mini, input).ok).toBe(true);
+  });
+});
+
+describe('decode() does not catch', () => {
+  it('an exception from a map callback', () => {
+    const decoder = J.string().map(() => {
+      throw new Error('from the callback');
+    });
+    expect(() => decoder.decode('x')).toThrow('from the callback');
+  });
+
+  it('an exception from a getter that a decoder reads', () => {
+    const json = {
+      get id() {
+        throw new Error('from the getter');
+      }
+    };
+    expect(() => J.object({ id: J.string() }).decode(json)).toThrow(
+      'from the getter'
+    );
+  });
+
+  it('a call stack overflow in a recursive decoder', () => {
+    type Tree = { child: Tree };
+    // Built once, outside the `lazy` callback. Vitest reads `J.object` through a getter,
+    // and an overflow inside that getter gives a TypeError instead of a RangeError.
+    const treeDecoder: J.Decoder<Tree> = J.object<Tree>({
+      child: J.lazy(() => treeDecoder)
+    });
+    const circularTree: Record<string, unknown> = {};
+    circularTree.child = circularTree;
+    expect(() => treeDecoder.decode(circularTree)).toThrow(RangeError);
+  });
+
+  it('a call stack overflow when allOf merges circular objects', () => {
+    const decoder = J.allOf([J.unknown(), J.unknown()]);
+    expect(() => decoder.decode(createCircular())).toThrow(RangeError);
+  });
 });

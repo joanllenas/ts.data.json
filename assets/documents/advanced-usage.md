@@ -16,18 +16,18 @@ You can easily replicate the string decoder:
 
 ```typescript
 import * as JsonDecoder from 'ts.data.json';
-import { ok, err } from 'ts.data.json';
+import { customIssue, ok, err } from 'ts.data.json';
 
 const myStringDecoder: JsonDecoder.Decoder<string> = new JsonDecoder.Decoder((json: unknown) => {
   if (typeof json === 'string') {
     return ok(json);
   } else {
-    return err([{ message: 'Expected a string', path: [] }]);
+    return err([customIssue('Expected a string')]);
   }
 });
 
-console.log(myStringDecoder.decode('Hello!')); // Ok({ value: 'Hello!' })
-console.log(myStringDecoder.decode(123)); // Err({ issues: [{ message: 'Expected a string', path: [] }] })
+console.log(myStringDecoder.decode('Hello!')); // { ok: true, value: 'Hello!' }
+console.log(myStringDecoder.decode(123)); // { ok: false, issues: [{ code: 'custom', message: 'Expected a string', path: [] }] }
 ```
 
 ### Email Decoder
@@ -37,7 +37,7 @@ Leverage built-in decoders and layer other decoders on top by following this pat
 ```typescript
 const emailDecoder = JsonDecoder.string().flatMap(email => {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email) ? JsonDecoder.succeed() : JsonDecoder.fail(`Invalid email format: ${email}`);
+  return emailRegex.test(email) ? JsonDecoder.constant(email) : JsonDecoder.fail(`Invalid email format: ${email}`);
 });
 
 emailDecoder.decode('user@example.com'); // Ok({ value: 'user@example.com' })
@@ -49,7 +49,7 @@ emailDecoder.decode('not-an-email'); // Err({ issues: [{ message: 'Invalid email
 ```typescript
 const dateDecoder = JsonDecoder.string().flatMap(str => {
   const date = new Date(str);
-  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.succeed();
+  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.constant(str);
 });
 
 dateDecoder.decode('2024-01-15'); // Ok({ value: '2024-01-15' })
@@ -60,11 +60,43 @@ dateDecoder.decode('not-a-date'); // Err({ issues: [{ message: 'Invalid date for
 
 ```typescript
 const ageDecoder = JsonDecoder.number().flatMap(age => {
-  return age >= 0 && age <= 120 ? JsonDecoder.succeed() : JsonDecoder.fail(`Age must be between 0 and 120, got: ${age}`);
+  return age >= 0 && age <= 120 ? JsonDecoder.constant(age) : JsonDecoder.fail(`Age must be between 0 and 120, got: ${age}`);
 });
 
 ageDecoder.decode(25); // Ok({ value: 25 })
 ageDecoder.decode(200); // Err({ issues: [{ message: 'Age must be between 0 and 120, got: 200', path: [] }] })
+```
+
+### Type guard decoder
+
+If you already have a type guard, use it to create a decoder:
+
+```typescript
+function guard<T>(isValid: (value: unknown) => value is T, expected: string): JsonDecoder.Decoder<T> {
+  return JsonDecoder.unknown().flatMap(value => (isValid(value) ? JsonDecoder.constant(value) : JsonDecoder.fail(`not a valid ${expected}`)));
+}
+
+type Tier = 'free' | 'pro';
+const isTier = (value: unknown): value is Tier => value === 'free' || value === 'pro';
+
+const tierDecoder = guard(isTier, 'tier'); // Decoder<Tier>
+tierDecoder.decode('pro'); // Ok({ value: 'pro' })
+tierDecoder.decode('gold'); // Err({ issues: [{ message: 'not a valid tier', path: [] }] })
+```
+
+### Compare two fields
+
+`fail` also accepts a list of issues. Use `customIssue` to set the path of the failing field.
+
+```typescript
+const signUpDecoder = JsonDecoder.object({
+  password: JsonDecoder.string(),
+  repeated: JsonDecoder.string()
+}).flatMap(form => {
+  return form.password === form.repeated ? JsonDecoder.constant(form) : JsonDecoder.fail([JsonDecoder.customIssue('Passwords do not match', ['repeated'])]);
+});
+
+signUpDecoder.decode({ password: 'abc', repeated: 'abd' }); // Err({ issues: [{ message: 'Passwords do not match', path: ['repeated'] }] })
 ```
 
 ## Recursive Types
@@ -95,12 +127,35 @@ const tree = {
   ]
 };
 
-treeDecoder.decode(tree).map(node => console.log(JSON.stringify(node, null, 2))); // Ok(...)
+const result = treeDecoder.decode(tree);
+if (result.ok) {
+  console.log(JSON.stringify(result.value, null, 2));
+}
 
 const badTree = { ...tree, children: [...tree.children, { value: 12 }] };
 treeDecoder.decode(badTree);
 // Err({ issues: [{ message: '12 is not a valid string', path: ['children', 2, 'value'] }] })
 ```
+
+### Recursive Unions
+
+When the recursive type is a union, use `discriminatedUnion` and not `oneOf`:
+
+```typescript
+type Expression = { kind: 'value'; value: number } | { kind: 'negate'; operand: Expression } | { kind: 'double'; operand: Expression };
+
+const expressionDecoder: JsonDecoder.Decoder<Expression> = JsonDecoder.lazy(() =>
+  JsonDecoder.discriminatedUnion('kind', {
+    value: JsonDecoder.object({ kind: JsonDecoder.literal('value'), value: JsonDecoder.number() }),
+    negate: JsonDecoder.object({ kind: JsonDecoder.literal('negate'), operand: expressionDecoder }),
+    double: JsonDecoder.object({ kind: JsonDecoder.literal('double'), operand: expressionDecoder })
+  })
+);
+```
+
+`oneOf` tries the alternatives one after the other. Here, `negate` and `double` both contain `operand`, so `oneOf` can decode each `operand` twice. The time doubles with each level of the input: an input of a few hundred bytes can take minutes. This is a security problem if you do not control the input. `discriminatedUnion` reads the tag first and decodes only one alternative.
+
+`oneOf` is safe for a recursive type when only one alternative contains the recursive field.
 
 ## Union Types and Type Discrimination
 
@@ -109,13 +164,38 @@ For composite types, pick the combinator that matches the shape:
 | You want…                                                 | Use                                 |
 | --------------------------------------------------------- | ----------------------------------- |
 | One of several alternatives, tried in order               | `oneOf([a, b, …])`                  |
+| One of several strings, numbers or booleans               | `literals(['a', 'b'])`              |
 | A tagged union of objects (shared literal field)          | `discriminatedUnion('kind', { … })` |
 | To merge several object decoders (intersection / `A & B`) | `allOf([a, b, …])`                  |
 | A value that may be `null`                                | `nullable(decoder)`                 |
 | A value that may be `undefined`                           | `optional(decoder)`                 |
+| A field that can be `null` or absent                      | `optional(nullable(decoder))`       |
 
 `oneOf` is the general union: it returns the first match and, on failure, reports every
 alternative. Prefer `nullable`/`optional` over `oneOf([x, null])`/`oneOf([x, undefined])`.
+
+When `oneOf` fails, it reports one issue with the code `no_match`. Its `alternatives` property has the failure of each alternative:
+
+```typescript
+const productIdDecoder = JsonDecoder.oneOf([JsonDecoder.string(), JsonDecoder.object({ id: JsonDecoder.string() }).map(product => product.id)]);
+const orderDecoder = JsonDecoder.object({ product: productIdDecoder });
+
+orderDecoder.decode({ product: 5 });
+// Err({ issues: [{ message: 'no alternative matched (5 is not a valid string or 5 is not a valid object)', path: ['product'] }] })
+
+const result = orderDecoder.decode({ product: {} });
+if (!result.ok) {
+  const [issue] = result.issues;
+  issue.path; // ['product']
+  issue.alternatives;
+  // [
+  //   { message: '{} is not a valid string', path: [] },
+  //   { message: 'missing key, expected string', path: ['id'] }
+  // ]
+}
+```
+
+The paths in `alternatives` start at the value that `oneOf` received. To get the location from the root, join them: `[...issue.path, ...alternative.path]`.
 
 ### Tagged unions: `discriminatedUnion`
 
@@ -145,18 +225,14 @@ const shapes = [
   { type: 'rectangle', width: 10, height: 20 }
 ];
 
-console.log(
-  JsonDecoder.array(shapeDecoder)
-    .decode(shapes)
-    .map(decodedShapes =>
-      decodedShapes.map(shape => {
-        if (shape.type === 'circle') {
-          return `Circle area: ${Math.PI * shape.radius ** 2}`;
-        } else {
-          return `Rectangle area: ${shape.width * shape.height}`;
-        }
-      })
-    )
+JsonDecoder.mapOk(JsonDecoder.array(shapeDecoder).decode(shapes), decodedShapes =>
+  decodedShapes.map(shape => {
+    if (shape.type === 'circle') {
+      return `Circle area: ${Math.PI * shape.radius ** 2}`;
+    } else {
+      return `Rectangle area: ${shape.width * shape.height}`;
+    }
+  })
 ); // Ok({ value: ["Circle area: 78.53981633974483", "Rectangle area: 200"] })
 
 // A wrong field reports only the matching variant's failure:
@@ -167,6 +243,48 @@ shapeDecoder.decode({ type: 'circle', radius: 'big' });
 shapeDecoder.decode({ type: 'triangle' });
 // Err -> type: "type" must be one of "circle", "rectangle", but got "triangle"
 ```
+
+### Unions With Missing Members
+
+A decoder that accepts less than its type compiles:
+
+```typescript
+type Severity = 'error' | 'warning';
+
+// Compiles, but rejects 'warning'
+const severityDecoder: JsonDecoder.Decoder<Severity> = JsonDecoder.literals(['error']);
+```
+
+A `Decoder<'error'>` is assignable to a `Decoder<'error' | 'warning'>`, because each value that it produces is a `Severity`. For the same reason, TypeScript does not report a missing tag in `discriminatedUnion`, or a field of `object<User>({ ... })` with a decoder that accepts too little. It does report a field that has no decoder.
+
+If you can, get the type from the decoder with `FromDecoder`, or from an array declared with `as const`. Then the type and the decoder always match.
+
+If the type already exists, use `satisfies` to require one entry for each member:
+
+```typescript
+const severityDecoder = JsonDecoder.enumeration({
+  error: 'error',
+  warning: 'warning'
+} satisfies { [Member in Severity]: Member });
+
+const shapeDecoder = JsonDecoder.discriminatedUnion('type', {
+  circle: circleDecoder,
+  rectangle: rectangleDecoder
+} satisfies Record<Shape['type'], JsonDecoder.Decoder<Shape>>);
+```
+
+Now TypeScript reports a missing member and an unknown one. In `discriminatedUnion`, it also reports a variant whose literal is not a tag of the union, for example after you rename a tag. It does not report two variants in the wrong order, such as `circle: rectangleDecoder`.
+
+If each member of the union has exactly one tag, use a stricter type that reports the wrong order too:
+
+```typescript
+const shapeDecoder = JsonDecoder.discriminatedUnion('type', {
+  circle: circleDecoder,
+  rectangle: rectangleDecoder
+} satisfies { [Tag in Shape['type']]: JsonDecoder.Decoder<Extract<Shape, { type: Tag }>> });
+```
+
+Do not use the stricter type when one member has several tags, such as `{ status: 'none' | 'failed' }`. `Extract` gives `never` for these tags, so TypeScript rejects a correct decoder.
 
 ## Complex Transformations
 
@@ -240,7 +358,7 @@ strictUserDecoder.decode({
   name: 'John',
   extra: 'field'
 });
-// Err({ issues: [{ message: 'Unknown key "extra" found in strict object', path: [] }] })
+// Err({ issues: [{ message: 'Unknown key "extra" found in strict object', path: ['extra'] }] })
 ```
 
 ## Record Decoding
@@ -266,9 +384,10 @@ const users = {
   user2: { id: 2, name: 'Jane' }
 };
 
-userMapDecoder.decode(users).map(userMap => {
-  console.log(userMap['user1']); // { id: 1, name: "John" }
-});
+const result = userMapDecoder.decode(users);
+if (result.ok) {
+  console.log(result.value['user1']); // { id: 1, name: "John" }
+}
 ```
 
 ## Best Practices for Complex Applications
@@ -284,7 +403,7 @@ userMapDecoder.decode(users).map(userMap => {
 2. **Validation Factories**: Create functions that generate common validation patterns:
 
    ```typescript
-   const createRangeDecoder = (min: number, max: number, name: string) => JsonDecoder.number().flatMap(n => (n >= min && n <= max ? JsonDecoder.succeed() : JsonDecoder.fail(`${name} must be between ${min} and ${max}`)));
+   const createRangeDecoder = (min: number, max: number, name: string) => JsonDecoder.number().flatMap(n => (n >= min && n <= max ? JsonDecoder.constant(n) : JsonDecoder.fail(`${name} must be between ${min} and ${max}`)));
 
    const ageDecoder = createRangeDecoder(0, 120, 'Age');
    const percentageDecoder = createRangeDecoder(0, 100, 'Percentage');
@@ -295,6 +414,6 @@ userMapDecoder.decode(users).map(userMap => {
 ```typescript
 const dateDecoder = JsonDecoder.string().flatMap(str => {
   const date = new Date(str);
-  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.succeed();
+  return isNaN(date.getTime()) ? JsonDecoder.fail(`Invalid date format: ${str}`) : JsonDecoder.constant(str);
 });
 ```

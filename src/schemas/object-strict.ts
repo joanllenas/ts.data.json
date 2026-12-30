@@ -10,6 +10,7 @@ import {
   normalizeFields,
   type FieldSpec
 } from '../internal/schemas';
+import type { ObjectOutput } from './object';
 
 /**
  * Represents an object that maps properties of a TypeScript type `T` to
@@ -44,6 +45,8 @@ export type DecoderObjectStrict<T> = {
 /**
  * Decoder for objects with specified field decoders that fails if unknown fields are present.
  *
+ * Infers the output type and treats an absent key in the same way as {@link object}.
+ *
  * @category Data Structures
  * @param decoders Key/value pairs of decoders for each object field.
  * @returns A decoder that validates and returns objects matching the specified structure, failing if unknown fields are present
@@ -61,7 +64,7 @@ export type DecoderObjectStrict<T> = {
  * });
  *
  * userDecoder.decode({name: 'John', age: 30}); // Ok<User>
- * userDecoder.decode({name: 'John', age: 30, extra: 'field'}); // Err with issues: [{ message: 'Unknown key "extra" found in strict object', path: [] }]
+ * userDecoder.decode({name: 'John', age: 30, extra: 'field'}); // Err with issues: [{ message: 'Unknown key "extra" found in strict object', path: ['extra'] }]
  * ```
  *
  * @example
@@ -75,6 +78,15 @@ export type DecoderObjectStrict<T> = {
  * userDecoder.decode({user_name: 'John', age: 30}); // Ok<User>
  * ```
  */
+export function objectStrict<T, Fields>(
+  decoders: DecoderObjectStrict<T> & Fields
+): Decoder<ObjectOutput<T, Fields>>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `objectStrict<User>(...)`.
+ *
+ * @category Data Structures
+ */
+export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T>;
 export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T> {
   return new Decoder<T>(
     objectStrictFn<T>(

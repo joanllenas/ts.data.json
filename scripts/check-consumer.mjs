@@ -30,6 +30,8 @@ try {
       moduleResolution: 'nodenext',
       target: 'ES2022',
       noEmit: true,
+      // Reports an exported type that can only be named through an internal file.
+      declaration: true,
       // The point of the check: read the shipped declarations rather than skip them.
       skipLibCheck: false,
       esModuleInterop: true
@@ -42,12 +44,55 @@ import * as Mini from 'ts.data.json/mini';
 
 const userDecoder = JsonDecoder.object({
   id: JsonDecoder.number(),
-  name: JsonDecoder.string()
+  name: JsonDecoder.string(),
+  age: JsonDecoder.optional(JsonDecoder.number())
 });
 type User = JsonDecoder.FromDecoder<typeof userDecoder>;
 const user: User = userDecoder.parse({ id: 1, name: 'a' });
-const mini = Mini.decode(Mini.object({ id: Mini.number() }), { id: 2 });
-console.log(user, mini.isOk());
+const withoutAge: User = { id: 1, name: 'a' };
+const miniUserDecoder = Mini.object({
+  id: Mini.number(),
+  age: Mini.optional(Mini.number())
+});
+const miniWithoutAge: Mini.FromDecoder<typeof miniUserDecoder> = { id: 2 };
+const mini = Mini.decode(miniUserDecoder, miniWithoutAge);
+console.log(user, withoutAge, mini.ok && mini.value.id);
+
+export function fieldsDecoder<T>(fields: JsonDecoder.DecoderObject<T>) {
+  return JsonDecoder.object(fields);
+}
+export function miniFieldsDecoder<T>(fields: Mini.DecoderObject<T>) {
+  return Mini.object(fields);
+}
+export function pageDecoder<T>(item: JsonDecoder.Decoder<T>) {
+  return JsonDecoder.object({ item, next: JsonDecoder.optional(item) });
+}
+export function pairDecoder<T extends JsonDecoder.Decoder<unknown>[]>(items: T) {
+  return JsonDecoder.tuple(items);
+}
+export function miniPairDecoder<T extends Mini.Decoder<unknown>[]>(items: T) {
+  return Mini.tuple(items);
+}
+export function withIdDecoder<T>(item: JsonDecoder.Decoder<T>) {
+  return JsonDecoder.allOf([item, JsonDecoder.object({ id: JsonDecoder.number() })]);
+}
+export function miniWithIdDecoder<T>(item: Mini.Decoder<T>) {
+  return Mini.allOf([item, Mini.object({ id: Mini.number() })]);
+}
+export function eventDecoder<T extends Record<string, JsonDecoder.Decoder<unknown>>>(events: T) {
+  return JsonDecoder.discriminatedUnion('type', events);
+}
+export function miniEventDecoder<T extends Record<string, Mini.Decoder<unknown>>>(events: T) {
+  return Mini.discriminatedUnion('type', events);
+}
+export function eitherDecoder<T extends JsonDecoder.Decoder<unknown>[]>(items: T) {
+  return JsonDecoder.oneOf(items);
+}
+export function miniEitherDecoder<T extends Mini.Decoder<unknown>[]>(items: T) {
+  return Mini.oneOf(items);
+}
+export const standardProps = JsonDecoder.string()['~standard'];
+export const miniStandardSchema = Mini.toStandardSchema(Mini.string());
 `;
 
   for (const { label, type, entry } of [

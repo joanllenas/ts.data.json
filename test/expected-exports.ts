@@ -4,22 +4,28 @@
 /** Runtime exports of `ts.data.json`. */
 export const MAIN_EXPORTS = [
   'Decoder',
-  'Err',
-  'Ok',
+  'DecodingError',
   'allOf',
   'array',
   'boolean',
   'constant',
+  'customIssue',
   'discriminatedUnion',
   'emptyObject',
   'enumeration',
   'err',
   'fail',
   'fallback',
+  'fold',
+  'formatIssue',
   'formatIssuePath',
+  'formatIssues',
+  'getOrElse',
   'lazy',
   'literal',
-  'null',
+  'literals',
+  'mapErr',
+  'mapOk',
   'nullValue',
   'nullable',
   'number',
@@ -30,20 +36,20 @@ export const MAIN_EXPORTS = [
   'optional',
   'record',
   'string',
-  'succeed',
   'tuple',
-  'undefined',
-  'undefinedValue'
+  'undefinedValue',
+  'unknown',
+  'unwrap'
 ] as const;
 
 /** Runtime exports of `ts.data.json/mini`. */
 export const MINI_EXPORTS = [
-  'Err',
-  'Ok',
+  'DecodingError',
   'allOf',
   'array',
   'boolean',
   'constant',
+  'customIssue',
   'decode',
   'decodePromise',
   'discriminatedUnion',
@@ -53,10 +59,17 @@ export const MINI_EXPORTS = [
   'fail',
   'fallback',
   'flatMap',
+  'fold',
+  'formatIssue',
   'formatIssuePath',
+  'formatIssues',
+  'getOrElse',
   'lazy',
   'literal',
+  'literals',
   'map',
+  'mapErr',
+  'mapOk',
   'nullValue',
   'nullable',
   'number',
@@ -68,18 +81,16 @@ export const MINI_EXPORTS = [
   'parse',
   'record',
   'string',
-  'succeed',
   'toStandardSchema',
   'tuple',
-  'undefinedValue'
+  'undefinedValue',
+  'unknown',
+  'unwrap'
 ] as const;
 
 /** Names the main entry has and mini does not, on purpose. The value is the reason. */
 export const ONLY_IN_MAIN: Readonly<Record<string, string>> = {
-  Decoder: 'mini exports a Decoder type, so the class is main-only by design',
-  null: 'deprecated alias kept for 4.x compatibility in the main entry only, removed in 5.0.0',
-  undefined:
-    'deprecated alias kept for 4.x compatibility in the main entry only, removed in 5.0.0'
+  Decoder: 'mini exports a Decoder type, so the class is main-only by design'
 };
 
 /** Names mini has and the main entry does not, on purpose. */

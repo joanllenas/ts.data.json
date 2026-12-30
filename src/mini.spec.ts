@@ -1,29 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import * as Mini from './mini';
-import { Ok, ok, type Result } from './utils/result';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // The mini entry mirrors the behavior of the class-based entry,
 // but with plain function decoders and standalone operations.
 // These tests assert that the decoding logic and error messages match,
 // and that the standalone operations behave like their class-method counterparts.
-
-const expectOk = <T>(result: Result<T>, expectedValue: T) => {
-  expect(result).toBeInstanceOf(Ok);
-  expect(result).toEqual(ok(expectedValue));
-};
-
-const expectIssues = <T>(
-  result: Result<T>,
-  issues: ReadonlyArray<{
-    message: string;
-    path: ReadonlyArray<string | number>;
-  }>
-) => {
-  expect(result.isOk()).toBe(false);
-  if (!result.isOk()) {
-    expect(result.issues).toEqual(issues);
-  }
-};
 
 describe('mini: primitives', () => {
   it('decodes a string', () => {
@@ -31,7 +17,7 @@ describe('mini: primitives', () => {
   });
 
   it('reports the same error message as the main entry', () => {
-    expectIssues(Mini.decode(Mini.string(), 5), [
+    expectErrWithIssues(Mini.decode(Mini.string(), 5), [
       { message: '5 is not a valid string', path: [] }
     ]);
   });
@@ -61,7 +47,7 @@ describe('mini: data structures', () => {
       id: Mini.number(),
       roles: Mini.array(Mini.string())
     });
-    expectIssues(Mini.decode(decoder, { id: 'x', roles: ['ok', 2] }), [
+    expectErrWithIssues(Mini.decode(decoder, { id: 'x', roles: ['ok', 2] }), [
       { message: '"x" is not a valid number', path: ['id'] },
       { message: '2 is not a valid string', path: ['roles', 1] }
     ]);
@@ -78,8 +64,8 @@ describe('mini: data structures', () => {
 
   it('objectStrict rejects unknown keys', () => {
     const decoder = Mini.objectStrict({ name: Mini.string() });
-    expectIssues(Mini.decode(decoder, { name: 'x', extra: 1 }), [
-      { message: 'Unknown key "extra" found in strict object', path: [] }
+    expectErrWithIssues(Mini.decode(decoder, { name: 'x', extra: 1 }), [
+      { message: 'Unknown key "extra" found in strict object', path: ['extra'] }
     ]);
   });
 
@@ -109,7 +95,7 @@ describe('mini: combinators', () => {
     const decoder = Mini.discriminatedUnion('kind', {
       circle: Mini.object({ kind: Mini.literal('circle'), r: Mini.number() })
     });
-    expectIssues(Mini.decode(decoder, { kind: 'circle', r: 'big' }), [
+    expectErrWithIssues(Mini.decode(decoder, { kind: 'circle', r: 'big' }), [
       { message: '"big" is not a valid number', path: ['r'] }
     ]);
   });
@@ -126,7 +112,7 @@ describe('mini: combinators', () => {
   });
 
   it('fallback substitutes a default on failure', () => {
-    expectOk(Mini.decode(Mini.fallback(0, Mini.number()), 'nope'), 0);
+    expectOk(Mini.decode(Mini.fallback(Mini.number(), 0), 'nope'), 0);
   });
 
   it('lazy supports recursive decoders', () => {
@@ -148,18 +134,18 @@ describe('mini: operations', () => {
   it('map transforms the decoded value', () => {
     const decoder = Mini.map(Mini.string(), iso => new Date(iso));
     const result = Mini.decode(decoder, '1985-10-26T01:21:00Z');
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
+    expect(result.ok).toBe(true);
+    if (result.ok) {
       expect(result.value).toBeInstanceOf(Date);
     }
   });
 
   it('flatMap chains a dependent decoder', () => {
     const adult = Mini.flatMap(Mini.number(), age =>
-      age >= 18 ? Mini.succeed() : Mini.fail(`Age ${age} is less than 18`)
+      age >= 18 ? Mini.constant(age) : Mini.fail(`Age ${age} is less than 18`)
     );
     expectOk(Mini.decode(adult, 18), 18);
-    expectIssues(Mini.decode(adult, 17), [
+    expectErrWithIssues(Mini.decode(adult, 17), [
       { message: 'Age 17 is less than 18', path: [] }
     ]);
   });
@@ -177,7 +163,7 @@ describe('mini: operations', () => {
       Mini.parse(Mini.number(), 'x');
       throw new Error('should have thrown');
     } catch (error) {
-      expect((error as Error).cause).toEqual([
+      expectIssues((error as Error).cause, [
         { message: '"x" is not a valid number', path: [] }
       ]);
     }

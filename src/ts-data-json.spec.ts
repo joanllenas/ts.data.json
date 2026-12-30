@@ -1,33 +1,30 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Decoder, Err, err, FromDecoder, Ok, ok, Result } from './index';
+import {
+  Decoder,
+  err,
+  type FromDecoder,
+  ok,
+  type Result,
+  unwrap
+} from './index';
+import { primitiveError } from './utils/errors';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // Test utils
-const primitiveError = (value: unknown, tag: string) => [
-  { message: `${JSON.stringify(value)} is not a valid ${tag}`, path: [] }
-];
-const expectOkWithValue = <a>(result: Result<a>, expectedValue: a) => {
-  expect(result).toBeInstanceOf(Ok);
-  expect(result).toEqual(ok(expectedValue));
-};
 const expectStandardOkWithValue = <a>(
   result: StandardSchemaV1.Result<a> | Promise<StandardSchemaV1.Result<a>>,
   expectedValue: a
 ) => expect(result).toEqual({ value: expectedValue });
-const expectErr = <a>(result: Result<a>) => expect(result).toBeInstanceOf(Err);
-const expectErrWithIssues = <a>(
-  result: Result<a>,
-  expectedIssues: ReadonlyArray<{
-    message: string;
-    path: ReadonlyArray<string | number>;
-  }>
-) => {
-  expect(result).toBeInstanceOf(Err);
-  expect((result as Err<a>).issues).toEqual(expectedIssues);
-};
+const expectErr = <a>(result: Result<a>) => expect(result.ok).toBe(false);
 const expectStandardErrWithIssues = <a>(
   result: StandardSchemaV1.Result<a>,
   expectedIssues: ReadonlyArray<StandardSchemaV1.Issue>
@@ -39,10 +36,10 @@ describe('json-decoder', () => {
   describe('string', () => {
     const tag = 'string';
     it('should decode a string', () => {
-      expectOkWithValue(JsonDecoder.string().decode('hi'), 'hi');
+      expectOk(JsonDecoder.string().decode('hi'), 'hi');
     });
     it('should decode an empty string', () => {
-      expectOkWithValue(JsonDecoder.string().decode(''), '');
+      expectOk(JsonDecoder.string().decode(''), '');
     });
     it('should fail if not a string', () => {
       expectErrWithIssues(
@@ -64,8 +61,8 @@ describe('json-decoder', () => {
   describe('number', () => {
     const tag = 'number';
     it('should decode a number', () => {
-      expectOkWithValue(JsonDecoder.number().decode(33), 33);
-      expectOkWithValue(JsonDecoder.number().decode(3.3), 3.3);
+      expectOk(JsonDecoder.number().decode(33), 33);
+      expectOk(JsonDecoder.number().decode(3.3), 3.3);
     });
     it('should fail if not a number', () => {
       expectErrWithIssues(
@@ -81,14 +78,30 @@ describe('json-decoder', () => {
         primitiveError(undefined, tag)
       );
     });
+    it('should fail if not finite', () => {
+      for (const [input, rendered] of [
+        [NaN, 'NaN'],
+        [Infinity, 'Infinity'],
+        [-Infinity, '-Infinity'],
+        [JSON.parse('1e999'), 'Infinity']
+      ]) {
+        expectErrWithIssues(JsonDecoder.number().decode(input), [
+          {
+            code: 'invalid_type',
+            message: `${rendered} is not a valid number`,
+            path: []
+          }
+        ]);
+      }
+    });
   });
 
   // boolean
   describe('boolean', () => {
     const tag = 'boolean';
     it('should decode a boolean', () => {
-      expectOkWithValue(JsonDecoder.boolean().decode(true), true);
-      expectOkWithValue(JsonDecoder.boolean().decode(false), false);
+      expectOk(JsonDecoder.boolean().decode(true), true);
+      expectOk(JsonDecoder.boolean().decode(false), false);
     });
     it('should fail if not a boolean', () => {
       expectErrWithIssues(
@@ -109,7 +122,7 @@ describe('json-decoder', () => {
   // null
   describe('nullValue', () => {
     it('should decode null', () => {
-      expectOkWithValue(JsonDecoder.nullValue().decode(null), null);
+      expectOk(JsonDecoder.nullValue().decode(null), null);
     });
     it('should fail if not null', () => {
       expectErrWithIssues(JsonDecoder.nullValue().decode(1), [
@@ -124,10 +137,7 @@ describe('json-decoder', () => {
   // undefined
   describe('undefinedValue', () => {
     it('should decode undefined', () => {
-      expectOkWithValue(
-        JsonDecoder.undefinedValue().decode(undefined),
-        undefined
-      );
+      expectOk(JsonDecoder.undefinedValue().decode(undefined), undefined);
     });
     it('should fail if not undefined', () => {
       expectErrWithIssues(JsonDecoder.undefinedValue().decode(1), [
@@ -158,27 +168,27 @@ describe('json-decoder', () => {
       Z = 'foo'
     }
     it('should decode when the value is in the enum', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.enumeration<IntEnum>(IntEnum).decode(1),
         IntEnum.B /* 1 */
       );
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.enumeration<OddlyOrderedIntEnum>(
           OddlyOrderedIntEnum
         ).decode(-3),
         OddlyOrderedIntEnum.C /* -3 */
       );
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.enumeration<OddlyOrderedIntEnum>(
           OddlyOrderedIntEnum
         ).decode(0),
         OddlyOrderedIntEnum.D /* 0 */
       );
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.enumeration<HeterogeneousEnum>(HeterogeneousEnum).decode(2),
         HeterogeneousEnum.Y /* 2 */
       );
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.enumeration<HeterogeneousEnum>(HeterogeneousEnum).decode(
           'foo'
         ),
@@ -187,45 +197,109 @@ describe('json-decoder', () => {
     });
     it('should fail when the value is not in the enum', () => {
       expectErrWithIssues(JsonDecoder.enumeration<IntEnum>(IntEnum).decode(3), [
-        { message: '3 is not a valid enum value', path: [] }
+        { message: 'must be one of 0, 1, 2, but got 3', path: [] }
       ]);
       expectErrWithIssues(
-        JsonDecoder.enumeration<IntEnum>(OddlyOrderedIntEnum).decode(3),
-        [{ message: '3 is not a valid enum value', path: [] }]
+        JsonDecoder.enumeration<OddlyOrderedIntEnum>(
+          OddlyOrderedIntEnum
+        ).decode(3),
+        [{ message: 'must be one of 2, 8, -3, 0, but got 3', path: [] }]
       );
       expectErrWithIssues(
         JsonDecoder.enumeration<HeterogeneousEnum>(HeterogeneousEnum).decode(0),
-        [{ message: '0 is not a valid enum value', path: [] }]
+        [{ message: 'must be one of 1, 2, "foo", but got 0', path: [] }]
       );
+    });
+    it('should reject the member names of a numeric enum', () => {
+      expectErrWithIssues(JsonDecoder.enumeration(IntEnum).decode('A'), [
+        { message: 'must be one of 0, 1, 2, but got "A"', path: [] }
+      ]);
+      expectErrWithIssues(
+        JsonDecoder.enumeration(OddlyOrderedIntEnum).decode('C'),
+        [{ message: 'must be one of 2, 8, -3, 0, but got "C"', path: [] }]
+      );
+      expectErrWithIssues(
+        JsonDecoder.enumeration(HeterogeneousEnum).decode('X'),
+        [{ message: 'must be one of 1, 2, "foo", but got "X"', path: [] }]
+      );
+    });
+    it('should accept a name that is also the value of another member', () => {
+      enum NameAsValue {
+        A = 1,
+        B = 'A'
+      }
+      expectOk(JsonDecoder.enumeration(NameAsValue).decode('A'), NameAsValue.B);
+    });
+    it('should accept a string value that is the key of a number', () => {
+      // Looks like a numeric enum, but '1' is not a key, so 'B' is a value.
+      const constObject = { A: 'B', B: 1 } as const;
+      expectOk(JsonDecoder.enumeration(constObject).decode('B'), 'B');
+      expectOk(JsonDecoder.enumeration(constObject).decode(1), 1);
+    });
+    it('should list each value once in expected', () => {
+      enum WithAlias {
+        Low = 1,
+        Minimum = Low,
+        High = 2,
+        None = 'none'
+      }
+      expectErrWithIssues(JsonDecoder.enumeration(WithAlias).decode('Low'), [
+        {
+          message: 'must be one of 1, 2, "none", but got "Low"',
+          path: [],
+          expected: 'one of 1, 2, "none"'
+        }
+      ]);
     });
   });
 
   // fallback
   describe('fallback (on failure provide a default value)', () => {
     it('should decode a value when value is provided', () => {
-      expectOkWithValue(
-        JsonDecoder.fallback('', JsonDecoder.string()).decode('algo'),
+      expectOk(
+        JsonDecoder.fallback(JsonDecoder.string(), '').decode('algo'),
         'algo'
       );
     });
     it('should return the fallback value when value is not provided', () => {
-      expectOkWithValue(
-        JsonDecoder.fallback('fallback value', JsonDecoder.string()).decode(44),
+      expectOk(
+        JsonDecoder.fallback(JsonDecoder.string(), 'fallback value').decode(44),
         'fallback value'
       );
-      expectOkWithValue(
-        JsonDecoder.fallback(2.1, JsonDecoder.number()).decode(null),
+      expectOk(
+        JsonDecoder.fallback(JsonDecoder.number(), 2.1).decode(null),
         2.1
       );
-      expectOkWithValue(
-        JsonDecoder.fallback(false, JsonDecoder.boolean()).decode(undefined),
+      expectOk(
+        JsonDecoder.fallback(JsonDecoder.boolean(), false).decode(undefined),
         false
       );
     });
+    it('should call a function with the issues and return its result', () => {
+      const received: JsonDecoder.DecodingIssue[] = [];
+      const decoder = JsonDecoder.fallback(JsonDecoder.number(), issues => {
+        received.push(...issues);
+        return 0;
+      });
+      expectOk(decoder.decode(1), 1);
+      expect(received).toEqual([]);
+      expectOk(decoder.decode('x'), 0);
+      expectIssues(received, [
+        { message: '"x" is not a valid number', path: [] }
+      ]);
+    });
+    it('should return a new value for each failure when it receives a function', () => {
+      const decoder = JsonDecoder.fallback(
+        JsonDecoder.array(JsonDecoder.string()),
+        () => []
+      );
+      decoder.parse(1).push('x');
+      expectOk(decoder.decode(1), []);
+    });
   });
 
-  // succeed
-  describe('succeed', () => {
+  // unknown
+  describe('unknown', () => {
     it('should accept any value', () => {
       type SomeData = {
         name: string;
@@ -233,7 +307,7 @@ describe('json-decoder', () => {
       };
       const someDataDecoder = JsonDecoder.object<SomeData>({
         name: JsonDecoder.string(),
-        meta: JsonDecoder.succeed()
+        meta: JsonDecoder.unknown()
       });
       const data = {
         name: 'John',
@@ -241,7 +315,7 @@ describe('json-decoder', () => {
           some: 'data'
         }
       };
-      expectOkWithValue(someDataDecoder.decode(data), {
+      expectOk(someDataDecoder.decode(data), {
         name: 'John',
         meta: {
           some: 'data'
@@ -286,10 +360,7 @@ describe('json-decoder', () => {
     });
 
     it('should decode an undefined value', () => {
-      expectOkWithValue(
-        JsonDecoder.optional(userDecoder).decode(undefined),
-        undefined
-      );
+      expectOk(JsonDecoder.optional(userDecoder).decode(undefined), undefined);
     });
 
     it('should decode the value when a valid value is provided', () => {
@@ -319,11 +390,11 @@ describe('json-decoder', () => {
     const nullableStringDecoder = JsonDecoder.nullable(JsonDecoder.string());
 
     it('should decode a null value', () => {
-      expectOkWithValue(nullableStringDecoder.decode(null), null);
+      expectOk(nullableStringDecoder.decode(null), null);
     });
 
     it('should decode an actual value', () => {
-      expectOkWithValue(nullableStringDecoder.decode('a string'), 'a string');
+      expectOk(nullableStringDecoder.decode('a string'), 'a string');
     });
 
     it('should fail on undefined value', () => {
@@ -344,7 +415,7 @@ describe('json-decoder', () => {
   // oneOf
   describe('oneOf (union types)', () => {
     it('should pick the number decoder', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.oneOf<string | number>([
           JsonDecoder.string(),
           JsonDecoder.number()
@@ -353,7 +424,7 @@ describe('json-decoder', () => {
       );
     });
     it('should pick the string decoder', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.oneOf<string | number>([
           JsonDecoder.string(),
           JsonDecoder.number()
@@ -368,9 +439,9 @@ describe('json-decoder', () => {
           JsonDecoder.number()
         ]).decode(true),
         [
-          { message: 'no alternative matched (tried 2)', path: [] },
           {
-            message: 'true is not a valid string or true is not a valid number',
+            message:
+              'no alternative matched (true is not a valid string or true is not a valid number)',
             path: []
           }
         ]
@@ -382,7 +453,7 @@ describe('json-decoder', () => {
         JsonDecoder.nullValue().map(() => undefined),
         JsonDecoder.undefinedValue()
       ]);
-      expectOkWithValue(optionalV2.decode(null), undefined);
+      expectOk(optionalV2.decode(null), undefined);
     });
   });
 
@@ -407,11 +478,11 @@ describe('json-decoder', () => {
         kind: 'circle',
         radius: 1
       };
-      expectOkWithValue(shapeDecoder.decode({ kind: 'circle', radius: 5 }), {
+      expectOk(shapeDecoder.decode({ kind: 'circle', radius: 5 }), {
         kind: 'circle',
         radius: 5
       });
-      expectOkWithValue(shapeDecoder.decode({ kind: 'square', side: 4 }), {
+      expectOk(shapeDecoder.decode({ kind: 'square', side: 4 }), {
         kind: 'square',
         side: 4
       });
@@ -461,7 +532,7 @@ describe('json-decoder', () => {
       JsonDecoder.object({ role: roleDecoder })
     ]);
     it('should validate all decoders to get a user', () => {
-      expectOkWithValue(
+      expectOk(
         userDecoder.decode({
           firstname: 'John',
           lastname: 'Doe',
@@ -473,11 +544,9 @@ describe('json-decoder', () => {
 
     it('should fail when any of the provided decoders fail', () => {
       expectErrWithIssues(userDecoder.decode({ firstname: 'John' }), [
-        { message: 'undefined is not a valid string', path: ['lastname'] },
-        { message: 'no alternative matched (tried 2)', path: ['role'] },
+        { message: 'missing key, expected string', path: ['lastname'] },
         {
-          message:
-            'undefined is not exactly "admin" or undefined is not exactly "user"',
+          message: 'missing key, expected "admin" or "user"',
           path: ['role']
         }
       ]);
@@ -492,17 +561,17 @@ describe('json-decoder', () => {
           a: obj.a + 1
         }))
       ]);
-      expectOkWithValue(accumulatorDeocder.decode({ a: 0 }), { a: 2 });
+      expectOk(accumulatorDeocder.decode({ a: 0 }), { a: 2 });
     });
 
     it('should accumulate the changes of previous decoders 2', () => {
       const upperCaseStringDecoder = new Decoder<string>((value: unknown) =>
         typeof value === 'string'
           ? ok(value.toUpperCase())
-          : err([{ message: 'It is not a valid string', path: [] }])
+          : err([JsonDecoder.customIssue('It is not a valid string')])
       );
       const allOfDecoder = JsonDecoder.allOf([upperCaseStringDecoder]);
-      expectOkWithValue(allOfDecoder.decode('testValue'), 'TESTVALUE');
+      expectOk(allOfDecoder.decode('testValue'), 'TESTVALUE');
     });
 
     it('should not accumulate the changes of previous decoders with arrays', () => {
@@ -519,7 +588,7 @@ describe('json-decoder', () => {
         )
       ]);
       // Each member receives the original array, so the result is { a: 1 } and not { a: 2 }.
-      expectOkWithValue(accumulatorDeocder.decode([{ a: 0 }]), [{ a: 1 }]);
+      expectOk(accumulatorDeocder.decode([{ a: 0 }]), [{ a: 1 }]);
     });
 
     describe('the output contains only the keys that the members declare', () => {
@@ -527,7 +596,7 @@ describe('json-decoder', () => {
         const decoder = JsonDecoder.allOf([
           JsonDecoder.object({ a: JsonDecoder.number() })
         ]);
-        expectOkWithValue(decoder.decode({ a: 1, extra: true }), { a: 1 });
+        expectOk(decoder.decode({ a: 1, extra: true }), { a: 1 });
       });
 
       it('drops an unknown key with two members', () => {
@@ -535,7 +604,7 @@ describe('json-decoder', () => {
           JsonDecoder.object({ a: JsonDecoder.number() }),
           JsonDecoder.object({ n: JsonDecoder.string() })
         ]);
-        expectOkWithValue(decoder.decode({ a: 1, n: 'x', extra: true }), {
+        expectOk(decoder.decode({ a: 1, n: 'x', extra: true }), {
           a: 1,
           n: 'x'
         });
@@ -548,7 +617,7 @@ describe('json-decoder', () => {
           }),
           JsonDecoder.object({ n: JsonDecoder.string() })
         ]);
-        expectOkWithValue(decoder.decode({ o: { a: 1, junk: true }, n: 'x' }), {
+        expectOk(decoder.decode({ o: { a: 1, junk: true }, n: 'x' }), {
           o: { a: 1 },
           n: 'x'
         });
@@ -563,7 +632,7 @@ describe('json-decoder', () => {
             }
           })
         ]);
-        expectOkWithValue(decoder.decode({ stargazers_count: 7 }), {
+        expectOk(decoder.decode({ stargazers_count: 7 }), {
           stars: 7
         });
       });
@@ -580,7 +649,7 @@ describe('json-decoder', () => {
         const decoder = JsonDecoder.allOf([
           JsonDecoder.array(JsonDecoder.object({ a: JsonDecoder.number() }))
         ]);
-        expectOkWithValue(decoder.decode([{ a: 1, junk: true }]), [{ a: 1 }]);
+        expectOk(decoder.decode([{ a: 1, junk: true }]), [{ a: 1 }]);
       });
 
       it('does not modify the input', () => {
@@ -600,7 +669,7 @@ describe('json-decoder', () => {
           JsonDecoder.string().map(value => value + '!'),
           JsonDecoder.string().map(value => value.toUpperCase())
         ]);
-        expectOkWithValue(decoder.decode('a'), 'A!');
+        expectOk(decoder.decode('a'), 'A!');
       });
 
       it('returns the result of the last member for arrays, without merging them', () => {
@@ -610,7 +679,7 @@ describe('json-decoder', () => {
             values.map(value => value + 1)
           )
         ]);
-        expectOkWithValue(decoder.decode([1, 2]), [2, 3]);
+        expectOk(decoder.decode([1, 2]), [2, 3]);
       });
 
       it('returns null when every member returns null', () => {
@@ -618,7 +687,7 @@ describe('json-decoder', () => {
           JsonDecoder.nullValue(),
           JsonDecoder.nullValue()
         ]);
-        expectOkWithValue(decoder.decode(null), null);
+        expectOk(decoder.decode(null), null);
       });
 
       it('replaces an earlier plain object with a later primitive', () => {
@@ -626,7 +695,7 @@ describe('json-decoder', () => {
           JsonDecoder.object({ a: JsonDecoder.number() }),
           JsonDecoder.object({ a: JsonDecoder.number() }).map(obj => obj.a)
         ]);
-        expectOkWithValue(decoder.decode({ a: 1, extra: true }), 1);
+        expectOk(decoder.decode({ a: 1, extra: true }), 1);
       });
 
       it('replaces an earlier primitive with a later plain object', () => {
@@ -634,7 +703,7 @@ describe('json-decoder', () => {
           JsonDecoder.object({ a: JsonDecoder.number() }).map(obj => obj.a),
           JsonDecoder.object({ a: JsonDecoder.number() })
         ]);
-        expectOkWithValue(decoder.decode({ a: 1, extra: true }), { a: 1 });
+        expectOk(decoder.decode({ a: 1, extra: true }), { a: 1 });
       });
 
       it('does not copy array indexes into the input of the next member', () => {
@@ -642,7 +711,7 @@ describe('json-decoder', () => {
           JsonDecoder.object({ a: JsonDecoder.number() }).map(obj => [obj.a]),
           JsonDecoder.record(JsonDecoder.number())
         ]);
-        expectOkWithValue(decoder.decode({ a: 1 }), { a: 1 });
+        expectOk(decoder.decode({ a: 1 }), { a: 1 });
       });
 
       it('replaces a nested array with the array of the later member', () => {
@@ -656,7 +725,7 @@ describe('json-decoder', () => {
             )
           })
         ]);
-        expectOkWithValue(decoder.decode({ tags: ['a', 'b'] }), {
+        expectOk(decoder.decode({ tags: ['a', 'b'] }), {
           tags: ['A', 'B']
         });
       });
@@ -686,7 +755,7 @@ describe('json-decoder', () => {
         firstname: 'John',
         lastname: 'Doe'
       };
-      expectOkWithValue(userDecoder.decode(user), {
+      expectOk(userDecoder.decode(user), {
         firstname: 'John',
         lastname: 'Doe'
       });
@@ -707,7 +776,7 @@ describe('json-decoder', () => {
           lastname: 'Doe'
         }
       };
-      expectOkWithValue(paymentDecoder.decode(payment), {
+      expectOk(paymentDecoder.decode(payment), {
         iban: 'ES123456789',
         valid: true,
         account_holder: {
@@ -724,9 +793,9 @@ describe('json-decoder', () => {
         extra: true
       };
       const res = userDecoder.decode(user);
-      expect(res).toBeInstanceOf(Ok);
+      expect(res.ok).toBe(true);
       expect(res).not.toHaveProperty('value.extra');
-      expectOkWithValue(userDecoder.decode(user), {
+      expectOk(userDecoder.decode(user), {
         firstname: 'John',
         lastname: 'Doe'
       });
@@ -786,7 +855,7 @@ describe('json-decoder', () => {
           lastname: 'Doe'
         }
       };
-      expectOkWithValue(paymentDecoderFromDifferentKeys.decode(the_payment), {
+      expectOk(paymentDecoderFromDifferentKeys.decode(the_payment), {
         iban: 'ES123456789',
         valid: true,
         account_holder: {
@@ -806,7 +875,7 @@ describe('json-decoder', () => {
           firstname: 'John',
           lastname: 'Doe'
         };
-        expectOkWithValue(strictUserDecoder.decode(user), {
+        expectOk(strictUserDecoder.decode(user), {
           firstname: 'John',
           lastname: 'Doe'
         });
@@ -827,7 +896,7 @@ describe('json-decoder', () => {
             lastname: 'Doe'
           }
         };
-        expectOkWithValue(paymentDecoderFromDifferentKeys.decode(the_payment), {
+        expectOk(paymentDecoderFromDifferentKeys.decode(the_payment), {
           iban: 'ES123456789',
           valid: true,
           account_holder: {
@@ -843,7 +912,10 @@ describe('json-decoder', () => {
           email: 'doe@johndoe.com'
         };
         expectErrWithIssues(strictUserDecoder.decode(user), [
-          { message: 'Unknown key "email" found in strict object', path: [] }
+          {
+            message: 'Unknown key "email" found in strict object',
+            path: ['email']
+          }
         ]);
       });
       it('should fail when any decoded key fails to decode', () => {
@@ -878,7 +950,7 @@ describe('json-decoder', () => {
   describe('empty object', () => {
     it('should decode an empty object', () => {
       const json = {};
-      expectOkWithValue(JsonDecoder.emptyObject().decode(json), {});
+      expectOk(JsonDecoder.emptyObject().decode(json), {});
     });
     it('should fail to decode an object with properties', () => {
       const json = { a: 1 };
@@ -950,7 +1022,7 @@ describe('json-decoder', () => {
         }
       };
 
-      expectOkWithValue(groupDecoder.decode(group), {
+      expectOk(groupDecoder.decode(group), {
         id: 2,
         users: {
           KJH764: {
@@ -986,16 +1058,16 @@ describe('json-decoder', () => {
     it('should keep a "__proto__" key as data and not change the prototype', () => {
       // `JSON.parse` creates an own key. An object literal would set the prototype.
       const json = JSON.parse('{ "a": {}, "__proto__": { "isAdmin": true } }');
-      const anyRecord = JsonDecoder.record(JsonDecoder.succeed());
+      const anyRecord = JsonDecoder.record(JsonDecoder.unknown());
       const decoders: Decoder<any>[] = [
         anyRecord,
-        JsonDecoder.object({ ['__proto__']: JsonDecoder.succeed() }),
+        JsonDecoder.object({ ['__proto__']: JsonDecoder.unknown() }),
         JsonDecoder.objectStrict({
-          a: JsonDecoder.succeed(),
-          ['__proto__']: JsonDecoder.succeed()
+          a: JsonDecoder.unknown(),
+          ['__proto__']: JsonDecoder.unknown()
         }),
         JsonDecoder.allOf([
-          JsonDecoder.object({ a: JsonDecoder.succeed() }),
+          JsonDecoder.object({ a: JsonDecoder.unknown() }),
           anyRecord
         ])
       ];
@@ -1034,7 +1106,7 @@ describe('json-decoder', () => {
 
       expectErrWithIssues(groupDecoder.decode(group), [
         {
-          message: 'undefined is not a valid string',
+          message: 'missing key, expected string',
           path: ['users', 'KJH764', 'lastname']
         }
       ]);
@@ -1043,8 +1115,22 @@ describe('json-decoder', () => {
 
   // array
   describe('array', () => {
+    it('should decode an array of another realm', () => {
+      const foreignArray = runInNewContext('[1, 2]');
+      expect(foreignArray).not.toBeInstanceOf(Array);
+      expectOk(
+        JsonDecoder.array(JsonDecoder.number()).decode(foreignArray),
+        [1, 2]
+      );
+      expectOk(
+        JsonDecoder.tuple([JsonDecoder.number(), JsonDecoder.number()]).decode(
+          foreignArray
+        ),
+        [1, 2]
+      );
+    });
     it('should decode a filled array', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.array<number>(JsonDecoder.number()).decode([1, 2, 3]),
         [1, 2, 3]
       );
@@ -1070,16 +1156,13 @@ describe('json-decoder', () => {
         }
       ];
 
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.array<User>(userDecoder).decode(users),
         users.slice()
       );
     });
     it('should decode an empty array', () => {
-      expectOkWithValue(
-        JsonDecoder.array<number>(JsonDecoder.number()).decode([]),
-        []
-      );
+      expectOk(JsonDecoder.array<number>(JsonDecoder.number()).decode([]), []);
     });
     it('should fail to decode something other than an array', () => {
       expectErrWithIssues(
@@ -1112,14 +1195,14 @@ describe('json-decoder', () => {
   // tuple
   describe('tuple', () => {
     it('no decoders returns empty tuple', () => {
-      expectOkWithValue(JsonDecoder.tuple([]).decode([]), []);
+      expectOk(JsonDecoder.tuple([]).decode([]), []);
     });
     it('should decode a [number, number] tuple', () => {
       const decoder: Decoder<[number, number]> = JsonDecoder.tuple([
         JsonDecoder.number(),
         JsonDecoder.number()
       ]);
-      expectOkWithValue(decoder.decode([2, 3]), [2, 3]);
+      expectOk(decoder.decode([2, 3]), [2, 3]);
     });
     it('should decode a [number, string, number[]] tuple', () => {
       const decoder: Decoder<[number, string, number[]]> = JsonDecoder.tuple([
@@ -1127,11 +1210,7 @@ describe('json-decoder', () => {
         JsonDecoder.string(),
         JsonDecoder.array<number>(JsonDecoder.number())
       ]);
-      expectOkWithValue(decoder.decode([2, 'foo', [3, 4, 5]]), [
-        2,
-        'foo',
-        [3, 4, 5]
-      ]);
+      expectOk(decoder.decode([2, 'foo', [3, 4, 5]]), [2, 'foo', [3, 4, 5]]);
     });
     it('should fail when the decoded value is not an array', () => {
       const decoder: Decoder<[number, string]> = JsonDecoder.tuple([
@@ -1193,7 +1272,7 @@ describe('json-decoder', () => {
       ]
     };
     it('should decode a recursive tree data structure', () => {
-      expectOkWithValue(treeDecoder.decode(json), {
+      expectOk(treeDecoder.decode(json), {
         value: 'root',
         children: [
           { value: '1', children: [] },
@@ -1246,19 +1325,19 @@ describe('json-decoder', () => {
   // constant
   describe('constant (always return the provided value)', () => {
     it('should decode always to a constant value', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.constant('constant value').decode(999),
         'constant value'
       );
     });
     it('should decode undefined to a constant value', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.constant('constant value').decode(undefined),
         'constant value'
       );
     });
     it('should decode null to a constant value', () => {
-      expectOkWithValue(
+      expectOk(
         JsonDecoder.constant('constant value').decode(null),
         'constant value'
       );
@@ -1268,12 +1347,9 @@ describe('json-decoder', () => {
   // literal
   describe('literal (only succeed decoding when json is exactly like the provided value)', () => {
     it('should decode only if json is exactly some given value', () => {
-      expectOkWithValue(JsonDecoder.literal(3.1).decode(3.1), 3.1);
-      expectOkWithValue(JsonDecoder.literal(null).decode(null), null);
-      expectOkWithValue(
-        JsonDecoder.literal(undefined).decode(undefined),
-        undefined
-      );
+      expectOk(JsonDecoder.literal(3.1).decode(3.1), 3.1);
+      expectOk(JsonDecoder.literal(null).decode(null), null);
+      expectOk(JsonDecoder.literal(undefined).decode(undefined), undefined);
     });
     it('should fail to decode when json is not exactly the given value', () => {
       expectErrWithIssues(JsonDecoder.literal(3.1).decode(3), [
@@ -1373,11 +1449,11 @@ describe('json-decoder', () => {
         iban: JsonDecoder.string(),
         valid: JsonDecoder.boolean(),
         account_holder: JsonDecoder.fallback<undefined | User>(
-          undefined,
           JsonDecoder.object<User>({
             firstname: JsonDecoder.string(),
             lastname: JsonDecoder.string()
-          })
+          }),
+          undefined
         )
       }),
       tracking: JsonDecoder.object<Tracking>({
@@ -1388,15 +1464,15 @@ describe('json-decoder', () => {
     });
 
     it('should work', () => {
-      expect(decodeSession.decode(session_json)).toBeInstanceOf(Ok);
+      expect(decodeSession.decode(session_json).ok).toBe(true);
     });
 
     it('should work', () => {
-      expect(decodeSession.decode(session_json2)).toBeInstanceOf(Ok);
+      expect(decodeSession.decode(session_json2).ok).toBe(true);
     });
 
     it('should not work', () => {
-      expect(decodeSession.decode(session_json_invalid)).toBeInstanceOf(Err);
+      expectErr(decodeSession.decode(session_json_invalid));
     });
   });
 
@@ -1424,7 +1500,7 @@ describe('json-decoder', () => {
 
       it('should fail when decoded value does not match schema', () => {
         expect(() => userDecoder.parse({ firstname: 'John' })).toThrowError(
-          'lastname: undefined is not a valid string'
+          'lastname: missing key, expected string'
         );
       });
     });
@@ -1441,7 +1517,7 @@ describe('json-decoder', () => {
           .catch((error: Error) => {
             expect(error).toBeInstanceOf(Error);
             expect(error.message).toBe(primitiveError(2, 'string')[0].message);
-            expect(error.cause).toEqual(primitiveError(2, 'string'));
+            expectIssues(error.cause, primitiveError(2, 'string'));
           });
       });
     });
@@ -1452,8 +1528,7 @@ describe('json-decoder', () => {
           stringDate => new Date(stringDate)
         );
         expect(
-          (stringToDateDecoder.decode('2018-12-21T18:22:25.490Z') as Ok<Date>)
-            .value
+          unwrap(stringToDateDecoder.decode('2018-12-21T18:22:25.490Z'))
         ).toBeInstanceOf(Date);
       });
       it('should keep transforming based on the previous transformation value', () => {
@@ -1461,10 +1536,7 @@ describe('json-decoder', () => {
           .map(arr => arr.slice(2))
           .map(arr => arr.slice(2))
           .map(arr => arr.slice(2));
-        expectOkWithValue(
-          decoder.decode([1, 2, 3, 4, 5, 6, 7, 8, 9]),
-          [7, 8, 9]
-        );
+        expectOk(decoder.decode([1, 2, 3, 4, 5, 6, 7, 8, 9]), [7, 8, 9]);
       });
     });
 
@@ -1491,11 +1563,9 @@ describe('json-decoder', () => {
         })
       });
 
-      const shapeDecoder = JsonDecoder.object<
-        Shape<SquareProps | RectangleProps>
-      >({
+      const shapeDecoder = JsonDecoder.object({
         type: JsonDecoder.string(),
-        properties: JsonDecoder.succeed()
+        properties: JsonDecoder.unknown()
       }).flatMap(value => {
         switch (value.type) {
           case 'square':
@@ -1517,7 +1587,7 @@ describe('json-decoder', () => {
           }
         };
 
-        expectOkWithValue(shapeDecoder.decode(square), {
+        expectOk(shapeDecoder.decode(square), {
           type: 'square',
           properties: {
             side: 5
@@ -1534,7 +1604,7 @@ describe('json-decoder', () => {
           }
         };
 
-        expectOkWithValue(shapeDecoder.decode(rect), {
+        expectOk(shapeDecoder.decode(rect), {
           type: 'rectangle',
           properties: {
             width: 5,
@@ -1574,10 +1644,9 @@ describe('json-decoder', () => {
               return ok<any[]>(json);
             } else {
               return err<any[]>([
-                {
-                  message: `Array length is not ${len}, is ${json.length}`,
-                  path: []
-                }
+                JsonDecoder.customIssue(
+                  `Array length is not ${len}, is ${json.length}`
+                )
               ]);
             }
           });
@@ -1588,7 +1657,7 @@ describe('json-decoder', () => {
           .flatMap(hasLength(6))
           .map(arr => arr.slice(2))
           .flatMap(hasLength(4));
-        expectOkWithValue(
+        expectOk(
           decoder.decode([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
           [7, 8, 9, 10]
         );
@@ -1597,10 +1666,10 @@ describe('json-decoder', () => {
       it('should chain age decoder', () => {
         const adultDecoder = JsonDecoder.number().flatMap(age =>
           age >= 18
-            ? JsonDecoder.succeed()
+            ? JsonDecoder.constant(age)
             : JsonDecoder.fail(`Age ${age} is less than 18`)
         );
-        expectOkWithValue(adultDecoder.decode(18), 18);
+        expectOk(adultDecoder.decode(18), 18);
         expectErrWithIssues(adultDecoder.decode(17), [
           { message: 'Age 17 is less than 18', path: [] }
         ]);

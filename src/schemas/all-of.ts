@@ -6,33 +6,9 @@
 
 import { Decoder } from '../core';
 import { allOfFn } from '../internal/schemas';
-import type {
-  OutputOf,
-  UnionToIntersectionOf,
-  IntersectionOfOutputs
-} from '../internal/types';
+import type { AllOfOutput } from '../internal/types';
 
-/**
- * Infers the decoder output type.
- *
- * @category Internal Types
- */
-export type DecoderOutput<D> = OutputOf<D>;
-
-/**
- * Union to intersection inference.
- *
- * @category Internal Types
- */
-export type UnionToIntersection<U> = UnionToIntersectionOf<U>;
-
-/**
- * Merges allOf types into one.
- *
- * @category Internal Types
- */
-export type AllOfOutput<T extends readonly Decoder<any>[]> =
-  IntersectionOfOutputs<T>;
+export type { AllOfOutput, UnionToIntersection } from '../internal/types';
 
 /**
  * A decoder that succeeds only if all provided decoders succeed, deep-merging
@@ -78,9 +54,8 @@ export type AllOfOutput<T extends readonly Decoder<any>[]> =
  *  // All failing sub-decoders are run and their issues are accumulated:
  *  userDecoder.decode({ firstname: 'John' });
  *  // Err({ issues: [
- *  //   { message: 'undefined is not a valid string', path: ['lastname'] },
- *  //   { message: 'no alternative matched (tried 2)', path: ['role'] },
- *  //   { message: 'undefined is not exactly "admin" or undefined is not exactly "user"', path: ['role'] }
+ *  //   { message: 'missing key, expected string', path: ['lastname'] },
+ *  //   { message: 'missing key, expected "admin" or "user"', path: ['role'] }
  *  // ] })
  * ```
  *
@@ -94,7 +69,7 @@ export type AllOfOutput<T extends readonly Decoder<any>[]> =
  *  trimmedUpperCaseDecoder.decode(' hi '); // Ok('HI')
  * ```
  */
-export function allOf<T extends readonly Decoder<any>[]>(
+export function allOf<T extends readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<AllOfOutput<T>> {
   return new Decoder(allOfFn(decoders.map(Decoder.toDecodeFn)));

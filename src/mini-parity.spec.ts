@@ -15,12 +15,22 @@ enum Suit {
   Spades = 'spades'
 }
 
+enum Priority {
+  Low = 1,
+  High = 2
+}
+
 type Case = {
   name: string;
   main: () => J.Decoder<any>;
   mini: () => M.Decoder<any>;
   inputs: unknown[];
 };
+
+const issues: J.DecodingIssue[] = [
+  J.customIssue('first', ['b', 0]),
+  { code: 'invalid_type', message: 'second', path: [], received: 1 }
+];
 
 const cases: Case[] = [
   {
@@ -33,7 +43,7 @@ const cases: Case[] = [
     name: 'number',
     main: () => J.number(),
     mini: () => M.number(),
-    inputs: [0, -1.5, '2', null, undefined, NaN]
+    inputs: [0, -1.5, '2', null, undefined, NaN, Infinity]
   },
   {
     name: 'boolean',
@@ -60,9 +70,9 @@ const cases: Case[] = [
     inputs: ['ignored', null, undefined]
   },
   {
-    name: 'succeed',
-    main: () => J.succeed(),
-    mini: () => M.succeed(),
+    name: 'unknown',
+    main: () => J.unknown(),
+    mini: () => M.unknown(),
     inputs: ['anything', null, undefined, { a: 1 }]
   },
   {
@@ -72,16 +82,34 @@ const cases: Case[] = [
     inputs: ['x', null]
   },
   {
+    name: 'fail with a list of issues',
+    main: () => J.object({ a: J.fail(issues) }),
+    mini: () => M.object({ a: M.fail(issues) }),
+    inputs: [{ a: 1 }, {}]
+  },
+  {
     name: 'literal',
     main: () => J.literal('circle'),
     mini: () => M.literal('circle'),
     inputs: ['circle', 'square', null, 0]
   },
   {
+    name: 'literals',
+    main: () => J.literals(['circle', 1, true, null]),
+    mini: () => M.literals(['circle', 1, true, null]),
+    inputs: ['circle', 1, true, null, 'square', '1', undefined, ['circle']]
+  },
+  {
     name: 'enumeration',
     main: () => J.enumeration<Suit>(Suit),
     mini: () => M.enumeration<Suit>(Suit),
     inputs: ['hearts', 'spades', 'clubs', null]
+  },
+  {
+    name: 'enumeration of numbers',
+    main: () => J.enumeration(Priority),
+    mini: () => M.enumeration(Priority),
+    inputs: [1, 2, 3, 'Low', '1', null]
   },
   {
     name: 'emptyObject',
@@ -179,9 +207,15 @@ const cases: Case[] = [
   },
   {
     name: 'fallback',
-    main: () => J.fallback(0, J.number()),
-    mini: () => M.fallback(0, M.number()),
+    main: () => J.fallback(J.number(), 0),
+    mini: () => M.fallback(M.number(), 0),
     inputs: [5, 'nope', null, undefined]
+  },
+  {
+    name: 'fallback with a function',
+    main: () => J.fallback(J.number(), issues => issues.length),
+    mini: () => M.fallback(M.number(), issues => issues.length),
+    inputs: [5, 'nope']
   },
   {
     name: 'oneOf',
@@ -260,7 +294,7 @@ describe('entry point parity', () => {
       inputs.forEach(input => {
         const fromMain = mainDecoder.decode(input);
         const fromMini = M.decode(miniDecoder, input);
-        expect(fromMini.isOk()).toBe(fromMain.isOk());
+        expect(fromMini.ok).toBe(fromMain.ok);
         expect(fromMini).toEqual(fromMain);
       });
     });
@@ -278,9 +312,16 @@ describe('entry point parity', () => {
       'toStandardSchema',
       'ok',
       'err',
-      'Ok',
-      'Err',
+      'customIssue',
+      'mapOk',
+      'mapErr',
+      'getOrElse',
+      'fold',
+      'unwrap',
+      'DecodingError',
+      'formatIssue',
       'formatIssuePath',
+      'formatIssues',
       // Takes a thunk rather than a value, so it has its own case in mini.spec.ts.
       'lazy'
     ]);
@@ -324,6 +365,12 @@ describe('parity of the throwing and promise entry points', () => {
     }
     expect(miniError?.message).toBe(mainError?.message);
     expect(miniError?.cause).toEqual(mainError?.cause);
+  });
+
+  it('both entries throw the same error class', () => {
+    expect(M.DecodingError).toBe(J.DecodingError);
+    expect(() => decoders.main.parse(bad)).toThrow(J.DecodingError);
+    expect(() => M.parse(decoders.mini, bad)).toThrow(J.DecodingError);
   });
 
   it('decodePromise rejects with the same message', async () => {

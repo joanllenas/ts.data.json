@@ -10,6 +10,8 @@ import { lazyFn } from '../internal/schemas';
 /**
  * Decoder for recursive data structures.
  *
+ * For a recursive union, use it with {@link discriminatedUnion}, not with {@link oneOf}. The reason is in the documentation of `oneOf`.
+ *
  * @category Data Structures
  * @param mkDecoder A function that returns a decoder
  * @returns A decoder that can handle recursive data structures

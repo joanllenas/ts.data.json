@@ -83,9 +83,35 @@ jobs:
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # Not a matrix of the `ci` job, because that job has an output, and a matrix keeps only the last one.
+  minimum-node:
+    name: Test on the Minimum Node.js Version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # The minimum of `engines` in package.json. Change both together.
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.0
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Tests
+        run: npm test
+
+      - name: Build Project
+        run: npm run build
+
+      - name: Test the Built Package
+        run: npm run test:dist
+
   release:
     name: Publish to NPM
-    needs: ci  # Only runs if CI passes
+    needs: [ci, minimum-node]  # Only runs if both pass
     runs-on: ubuntu-latest
     permissions:
       contents: read

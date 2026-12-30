@@ -16,14 +16,17 @@
  * @category Mini entry point
  */
 
-import { ok, type Result, type DecodingIssue } from './utils/result';
-import { copyFailure, toNestedFn, toPublicFn } from './internal/failures';
-import { formatIssues, type DecodeFn } from './internal/runtime';
+import { mapOk, unwrap, type DecodingIssue, type Result } from './utils/result';
+import { toPlainResult } from './internal/nested-failures';
+import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 import type {
-  OutputOf,
-  OutputsOf,
-  UnionToIntersectionOf,
-  IntersectionOfOutputs
+  AllOfOutput,
+  EmptyObject,
+  EnumObjectOf,
+  FromDecoder,
+  ObjectOutput,
+  OptionalMark,
+  TupleOfResults
 } from './internal/types';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 import {
@@ -33,9 +36,10 @@ import {
   nullFn,
   undefinedFn,
   constantFn,
-  succeedFn,
+  unknownFn,
   failFn,
   literalFn,
+  literalsFn,
   enumerationFn,
   emptyObjectFn,
   arrayFn,
@@ -51,21 +55,48 @@ import {
   allOfFn,
   discriminatedUnionFn,
   normalizeFields,
-  type FieldSpec,
-  type EmptyObject
+  type FieldSpec
 } from './internal/schemas';
 
 /** @category Results */
-export { Ok, Err, ok, err, type Result } from './utils/result';
+export {
+  ok,
+  err,
+  mapOk,
+  mapErr,
+  getOrElse,
+  fold,
+  unwrap,
+  type Ok,
+  type Err,
+  type Result
+} from './utils/result';
 
 /** @category Error Handling */
-export { type DecodingIssue } from './utils/result';
+export {
+  DecodingError,
+  customIssue,
+  type DecodingIssue,
+  type DecodingIssueCode
+} from './utils/result';
 
 /** @category Error Handling */
-export { formatIssuePath } from './internal/runtime';
+export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
+
+/** @category Core Types */
+export type { FromDecoder } from './internal/types';
+
+/** @category Core Types */
+export type { StandardSchemaV1 } from './utils/standard-schema-v1';
 
 /** @category Internal Types */
-export type { EmptyObject } from './internal/schemas';
+export type {
+  AllOfOutput,
+  EmptyObject,
+  ObjectOutput,
+  TupleOfResults,
+  UnionToIntersection
+} from './internal/types';
 
 // ---------------------------------------------------------------------------
 // Core types
@@ -78,34 +109,7 @@ export type { EmptyObject } from './internal/schemas';
  *
  * @category Core Types
  */
-export type Decoder<T> = (json: any) => Result<T>;
-
-/**
- * Extracts the decoded type `T` from a {@link Decoder}.
- *
- * @category Core Types
- *
- * @example
- * ```ts
- * const user = object({ id: number(), name: string() });
- * type User = FromDecoder<typeof user>; // { id: number; name: string }
- * ```
- */
-export type FromDecoder<D> = OutputOf<D>;
-
-/**
- * Infers the decoded type of a decoder.
- *
- * @category Internal Types
- */
-export type DecoderOutput<D> = OutputOf<D>;
-
-/**
- * Converts a union to an intersection.
- *
- * @category Internal Types
- */
-export type UnionToIntersection<U> = UnionToIntersectionOf<U>;
+export type Decoder<T> = (json: unknown) => Result<T>;
 
 // ---------------------------------------------------------------------------
 // Schema builders
@@ -124,7 +128,7 @@ export type UnionToIntersection<U> = UnionToIntersectionOf<U>;
 export const string: () => Decoder<string> = stringFn;
 
 /**
- * Decoder for `number` values.
+ * Decoder for finite `number` values. Rejects `NaN` and `Infinity`.
  *
  * @category Primitives
  * @function
@@ -164,20 +168,27 @@ export const undefinedValue: () => Decoder<undefined> = undefinedFn;
 export const constant: <T>(value: T) => Decoder<T> = constantFn;
 
 /**
- * Decoder that always succeeds, returning its input as `any`.
+ * Decoder that accepts any input and returns it unchanged.
+ *
+ * To accept a value inside {@link flatMap}, use {@link constant} instead, because it keeps the type.
  *
  * @category Utils
  * @function
  */
-export const succeed: () => Decoder<any> = succeedFn;
+export const unknown: () => Decoder<unknown> = unknownFn;
 
 /**
- * Decoder that always fails with the given error message.
+ * Decoder that always fails with the given error message or list of issues.
+ *
+ * Without a type argument it is a `Decoder<never>`, so it adds nothing to the type of a union.
  *
  * @category Utils
  * @function
  */
-export const fail: <T>(error: string) => Decoder<T> = failFn;
+export const fail: {
+  (error: string | ReadonlyArray<DecodingIssue>): Decoder<never>;
+  <T>(error: string | ReadonlyArray<DecodingIssue>): Decoder<T>;
+} = failFn;
 
 /**
  * Decoder that only accepts the exact provided value.
@@ -188,12 +199,37 @@ export const fail: <T>(error: string) => Decoder<T> = failFn;
 export const literal: <const T>(value: T) => Decoder<T> = literalFn;
 
 /**
+ * Decoder that accepts any value of a list, for a union of literal types.
+ *
+ * Prefer it over {@link oneOf} with a {@link literal} for each value, because its message names all the accepted values once.
+ * For a TypeScript `enum`, use {@link enumeration}.
+ *
+ * TypeScript does not report a missing value when you assign the result to the decoder of a larger union.
+ *
+ * @category Utils
+ * @function
+ *
+ * @example
+ * ```ts
+ * literals(['error', 'warning']); // Decoder<'error' | 'warning'>
+ * ```
+ */
+export const literals: <const T extends string | number | boolean | null>(
+  values: ReadonlyArray<T>
+) => Decoder<T> = literalsFn;
+
+/**
  * Decoder for `enum` values.
+ *
+ * Accepts the values of the enum, not its member names.
+ * The output type is inferred from the enum. Pass an explicit type argument to state it instead.
  *
  * @category Data Structures
  * @function
  */
-export const enumeration: <E>(enumObj: object) => Decoder<E> = enumerationFn;
+export const enumeration: <E extends string | number>(
+  enumObj: EnumObjectOf<E>
+) => Decoder<E> = enumerationFn;
 
 /**
  * Decoder for an empty object (`{}`).
@@ -221,12 +257,29 @@ export const record: <V>(decoder: Decoder<V>) => Decoder<{ [K: string]: V }> =
   recordFn;
 
 /**
+ * The decoder that {@link optional} returns. An object decoder infers an optional property for it.
+ *
+ * It is a `Decoder<T | undefined>`. The `~optional` property exists only in the types.
+ *
+ * If the inner decoder is a `Decoder<T | undefined>`, write `OptionalDecoder<T | undefined>`.
+ * TypeScript does not accept it as an `OptionalDecoder<T>`.
+ *
+ * @category Internal Types
+ */
+export interface OptionalDecoder<T> extends OptionalMark {
+  (json: unknown): Result<T | undefined>;
+}
+
+/**
  * Decoder that accepts the decoded value or `undefined`.
+ *
+ * In an object decoder, the field becomes an optional property.
+ * When the key is absent from the input, it is absent from the result too.
  *
  * @category Utils
  * @function
  */
-export const optional: <T>(decoder: Decoder<T>) => Decoder<T | undefined> =
+export const optional: <T>(decoder: Decoder<T>) => OptionalDecoder<T> =
   optionalFn;
 
 /**
@@ -241,11 +294,19 @@ export const nullable: <T>(decoder: Decoder<T>) => Decoder<T | null> =
 /**
  * Decoder that falls back to `defaultValue` when `decoder` fails.
  *
+ * `defaultValue` can also be a function that receives the issues and returns the value.
+ * Use a function to log the issues, or to create a new array or object for each failure.
+ *
+ * In the issues that a function receives, the path starts at the value that `fallback` received, not at the root.
+ * When the key of the field is absent, that value is `undefined`, so the code is not `missing_key`.
+ *
  * @category Utils
  * @function
  */
-export const fallback: <T>(defaultValue: T, decoder: Decoder<T>) => Decoder<T> =
-  fallbackFn;
+export const fallback: <T>(
+  decoder: Decoder<T>,
+  defaultValue: T | ((issues: ReadonlyArray<DecodingIssue>) => T)
+) => Decoder<T> = fallbackFn;
 
 /**
  * Decoder for recursive structures, resolving `mkDecoder` lazily.
@@ -285,8 +346,26 @@ const fieldsOf = <T>(decoders: DecoderObject<T>) =>
 /**
  * Decoder for objects with the given field decoders.
  *
+ * Accepts any object, except an array or a built-in type such as `Date` or `Map`.
+ * Reads only own keys, so an inherited key is `undefined`.
+ * Drops the keys that have no decoder. Use {@link objectStrict} to reject them.
+ *
+ * The output type is inferred from the decoders. A field with {@link optional} becomes an optional property.
+ * Pass an explicit type argument to state the output type instead.
+ *
+ * When a key is absent from the input and its decoder returns `undefined`, the key is absent from the result too.
+ *
  * @category Data Structures
  */
+export function object<T, Fields>(
+  decoders: DecoderObject<T> & Fields
+): Decoder<ObjectOutput<T, Fields>>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `object<User>(...)`.
+ *
+ * @category Data Structures
+ */
+export function object<T>(decoders: DecoderObject<T>): Decoder<T>;
 export function object<T>(decoders: DecoderObject<T>): Decoder<T> {
   return objectFn<T>(fieldsOf(decoders));
 }
@@ -296,38 +375,31 @@ export function object<T>(decoders: DecoderObject<T>): Decoder<T> {
  *
  * @category Data Structures
  */
+export function objectStrict<T, Fields>(
+  decoders: DecoderObjectStrict<T> & Fields
+): Decoder<ObjectOutput<T, Fields>>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `objectStrict<User>(...)`.
+ *
+ * @category Data Structures
+ */
+export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T>;
 export function objectStrict<T>(decoders: DecoderObjectStrict<T>): Decoder<T> {
   return objectStrictFn<T>(fieldsOf(decoders));
 }
-
-/**
- * Maps each decoder in a tuple to the type it produces.
- *
- * @category Internal Types
- */
-export type TupleOfResults<T extends readonly [] | readonly Decoder<any>[]> =
-  OutputsOf<T>;
 
 /**
  * Decoder for fixed-length, fixed-type tuples.
  *
  * @category Data Structures
  */
-export function tuple<T extends readonly [] | readonly Decoder<any>[]>(
+export function tuple<T extends readonly [] | readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<TupleOfResults<T>> {
   return tupleFn(decoders as ReadonlyArray<DecodeFn<any>>) as Decoder<
     TupleOfResults<T>
   >;
 }
-
-/**
- * Intersection of every decoder's output in an {@link allOf}.
- *
- * @category Internal Types
- */
-export type AllOfOutput<T extends readonly Decoder<any>[]> =
-  IntersectionOfOutputs<T>;
 
 /**
  * Decoder that succeeds only if every decoder succeeds, deep-merging results.
@@ -338,7 +410,7 @@ export type AllOfOutput<T extends readonly Decoder<any>[]> =
  *
  * @category Utils
  */
-export function allOf<T extends readonly Decoder<any>[]>(
+export function allOf<T extends readonly Decoder<unknown>[]>(
   decoders: T
 ): Decoder<AllOfOutput<T>> {
   return allOfFn(decoders as ReadonlyArray<DecodeFn<any>>) as Decoder<
@@ -346,11 +418,17 @@ export function allOf<T extends readonly Decoder<any>[]>(
   >;
 }
 
+// The reasons for this signature are in `src/schemas/one-of.ts`.
 /**
  * Decoder that returns the first alternative to succeed.
  *
  * The output type is inferred as the union of the alternatives.
  * Pass an explicit type argument when you want to state the target type instead.
+ *
+ * When all alternatives fail, it returns one issue with the code `no_match`. Its `alternatives` property has the failures.
+ *
+ * Do not use it for a recursive type if two or more alternatives contain the recursive field, because the time doubles with each level of the input.
+ * Use {@link discriminatedUnion} instead.
  *
  * @category Utils
  *
@@ -359,10 +437,15 @@ export function allOf<T extends readonly Decoder<any>[]>(
  * oneOf([string(), number()]); // Decoder<string | number>
  * ```
  */
-export function oneOf<T>(decoders: Array<Decoder<T>>): Decoder<T>;
-export function oneOf<D extends readonly Decoder<any>[]>(
+export function oneOf<T, D extends readonly [] | readonly Decoder<T>[]>(
   decoders: D
-): Decoder<DecoderOutput<D[number]>>;
+): Decoder<D extends readonly Decoder<unknown>[] ? FromDecoder<D[number]> : T>;
+/**
+ * The same decoder, with an explicit output type. TypeScript uses this signature for a call with one type argument, such as `oneOf<User>(...)`.
+ *
+ * @category Utils
+ */
+export function oneOf<T>(decoders: ReadonlyArray<Decoder<T>>): Decoder<T>;
 export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
   return oneOfFn(decoders);
 }
@@ -370,9 +453,12 @@ export function oneOf(decoders: ReadonlyArray<Decoder<any>>): Decoder<any> {
 /**
  * Decoder for tagged (discriminated) unions.
  *
+ * TypeScript does not report a missing tag when you assign the result to the decoder of a larger union.
+ * It also does not compare a key of `mapping` with the literal in its variant.
+ *
  * @category Utils
  */
-export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
+export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
   discriminant: string,
   mapping: M
 ): Decoder<FromDecoder<M[keyof M]>> {
@@ -386,7 +472,12 @@ export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
 // ---------------------------------------------------------------------------
 
 /**
- * Runs a decoder and returns a {@link Result} (never throws).
+ * Runs a decoder and returns a {@link Result}.
+ *
+ * A direct call, `decoder(json)`, returns the same data. For very deep input, its `issues` is a getter that builds the list when you read it.
+ *
+ * Does not throw on invalid input. An exception from a {@link map}, {@link flatMap} or {@link fallback} callback, or from a getter in the input, reaches the caller.
+ * So does the `RangeError` of a {@link lazy} or {@link allOf} decoder when the input is circular or nested too deeply.
  *
  * @category Entry Point
  *
@@ -396,25 +487,21 @@ export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
  * ```
  */
 export function decode<T>(decoder: Decoder<T>, json: unknown): Result<T> {
-  return decoder(json);
+  return toPlainResult(decoder(json));
 }
 
 /**
  * Runs a decoder and returns the decoded value, throwing on failure.
  *
  * @category Entry Point
- * @throws {Error} An Error whose message describes the failure and whose `cause` holds the structured `DecodingIssue[]`.
+ * @throws A {@link DecodingError} when the JSON value is not valid. Its `issues` property holds the structured `DecodingIssue[]`.
  */
 export function parse<T>(decoder: Decoder<T>, json: unknown): T {
-  const result = decoder(json);
-  if (result.isOk()) {
-    return result.value;
-  }
-  throw new Error(formatIssues(result.issues), { cause: result.issues });
+  return unwrap(decoder(json));
 }
 
 /**
- * Runs a decoder and resolves with the decoded value, rejecting on failure.
+ * Runs a decoder and resolves with the decoded value, rejecting with a {@link DecodingError} on failure.
  *
  * @category Entry Point
  */
@@ -422,14 +509,8 @@ export function decodePromise<T>(
   decoder: Decoder<T>,
   json: unknown
 ): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const result = decoder(json);
-    if (result.isOk()) {
-      resolve(result.value);
-    } else {
-      reject(new Error(formatIssues(result.issues), { cause: result.issues }));
-    }
-  });
+  // An exception in the executor rejects the promise.
+  return new Promise(resolve => resolve(unwrap(decoder(json))));
 }
 
 /**
@@ -446,11 +527,7 @@ export function map<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => O
 ): Decoder<O> {
-  const decode = toNestedFn(decoder);
-  return toPublicFn((json: any) => {
-    const result = decode(json);
-    return result.isOk() ? ok(fn(result.value)) : copyFailure(result);
-  });
+  return (json: unknown) => mapOk(decoder(json), fn);
 }
 
 /**
@@ -461,21 +538,18 @@ export function map<T, O>(
  * @example
  * ```ts
  * const adult = flatMap(number(), age =>
- *   age >= 18 ? succeed() : fail(`Age ${age} is less than 18`)
- * );
+ *   age >= 18 ? constant(age) : fail(`Age ${age} is less than 18`)
+ * ); // Decoder<number>
  * ```
  */
 export function flatMap<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => Decoder<O>
 ): Decoder<O> {
-  const decode = toNestedFn(decoder);
-  return toPublicFn((json: any) => {
-    const result = decode(json);
-    return result.isOk()
-      ? toNestedFn(fn(result.value))(json)
-      : copyFailure(result);
-  });
+  return (json: unknown) => {
+    const result = decoder(json);
+    return result.ok ? fn(result.value)(json) : result;
+  };
 }
 
 /**
@@ -493,25 +567,5 @@ export function flatMap<T, O>(
 export function toStandardSchema<T>(
   decoder: Decoder<T>
 ): StandardSchemaV1<unknown, T> {
-  return {
-    '~standard': {
-      version: 1,
-      vendor: 'ts.data.json',
-      validate: (value: unknown): StandardSchemaV1.Result<T> => {
-        const result = decoder(value);
-        if (result.isOk()) {
-          return { value: result.value };
-        }
-        return {
-          issues: result.issues.map((issue: DecodingIssue) => ({
-            message: issue.message,
-            path:
-              issue.path.length > 0
-                ? issue.path.map(segment => ({ key: segment }))
-                : undefined
-          }))
-        };
-      }
-    }
-  };
+  return { '~standard': standardSchemaProps(decoder) };
 }

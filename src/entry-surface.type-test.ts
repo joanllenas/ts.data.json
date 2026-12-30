@@ -8,28 +8,42 @@ export type MainTypeSurface = {
   Decoder: J.Decoder<string>;
   FromDecoder: J.FromDecoder<J.Decoder<number>>;
   Result: J.Result<number>;
+  Ok: J.Ok<number>;
+  Err: J.Err;
+  DecodingError: J.DecodingError;
   DecodingIssue: J.DecodingIssue;
+  DecodingIssueCode: J.DecodingIssueCode;
   DecoderObject: J.DecoderObject<{ a: string }>;
   DecoderObjectStrict: J.DecoderObjectStrict<{ a: string }>;
-  DecoderOutput: J.DecoderOutput<J.Decoder<boolean>>;
+  ObjectOutput: J.ObjectOutput<{ a: string }, { a: J.Decoder<string> }>;
+  OptionalDecoder: J.OptionalDecoder<string>;
   TupleOfResults: J.TupleOfResults<[J.Decoder<number>]>;
   AllOfOutput: J.AllOfOutput<[J.Decoder<{ a: number }>]>;
   UnionToIntersection: J.UnionToIntersection<{ a: 1 } | { b: 2 }>;
   EmptyObject: J.EmptyObject;
+  StandardSchemaV1: J.StandardSchemaV1<unknown, string>;
+  StandardSchemaV1Props: J.StandardSchemaV1.Props<unknown, string>;
 };
 
 export type MiniTypeSurface = {
   Decoder: M.Decoder<string>;
   FromDecoder: M.FromDecoder<M.Decoder<number>>;
   Result: M.Result<number>;
+  Ok: M.Ok<number>;
+  Err: M.Err;
+  DecodingError: M.DecodingError;
   DecodingIssue: M.DecodingIssue;
+  DecodingIssueCode: M.DecodingIssueCode;
   DecoderObject: M.DecoderObject<{ a: string }>;
   DecoderObjectStrict: M.DecoderObjectStrict<{ a: string }>;
-  DecoderOutput: M.DecoderOutput<M.Decoder<boolean>>;
+  ObjectOutput: M.ObjectOutput<{ a: string }, { a: M.Decoder<string> }>;
+  OptionalDecoder: M.OptionalDecoder<string>;
   TupleOfResults: M.TupleOfResults<[M.Decoder<number>]>;
   AllOfOutput: M.AllOfOutput<[M.Decoder<{ a: number }>]>;
   UnionToIntersection: M.UnionToIntersection<{ a: 1 } | { b: 2 }>;
   EmptyObject: M.EmptyObject;
+  StandardSchemaV1: M.StandardSchemaV1<unknown, string>;
+  StandardSchemaV1Props: M.StandardSchemaV1.Props<unknown, string>;
 };
 
 // The two Decoder types are deliberately not interchangeable, which is the claim

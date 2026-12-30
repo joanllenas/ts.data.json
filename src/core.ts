@@ -6,32 +6,12 @@
 
 import * as Result from './utils/result';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
-import { copyFailure, toNestedFn, toPublicFn } from './internal/failures';
-import { formatIssues, type DecodeFn } from './internal/runtime';
-import type { OutputOf } from './internal/types';
-export { formatIssuePath } from './internal/runtime';
+import { toPlainResult } from './internal/nested-failures';
+import { standardSchemaProps, type DecodeFn } from './internal/runtime';
 
-/**
- * Extracts the type parameter T from a JsonDecoder.Decoder<T>.
- *
- * This utility type is useful when you want to get the type that a decoder will produce,
- * without having to manually specify it.
- *
- * @example
- * ```typescript
- * const userDecoder = JsonDecoder.object({
- *   id: JsonDecoder.number(),
- *   name: JsonDecoder.string()
- * });
- *
- * // You can extract the type from the decoder:
- * type User = JsonDecoder.FromDecoder<typeof userDecoder>;
- * ```
- *
- * @typeParam D - A JsonDecoder.Decoder type
- * @category Core Types
- */
-export type FromDecoder<D> = OutputOf<D>;
+export { formatIssue, formatIssuePath, formatIssues } from './internal/runtime';
+export type { FromDecoder } from './internal/types';
+export type { StandardSchemaV1 } from './utils/standard-schema-v1';
 
 /**
  * A decoder that can validate and transform JSON data into strongly typed TypeScript values.
@@ -44,12 +24,12 @@ export type FromDecoder<D> = OutputOf<D>;
  *     if (typeof json === 'string') {
  *       return JsonDecoder.ok(json);
  *     } else {
- *       return JsonDecoder.err([{ message: 'Expected a string', path: [] }]);
+ *       return JsonDecoder.err([JsonDecoder.customIssue('Expected a string')]);
  *     }
  *   }
  * );
  * myStringDecoder().decode('hello'); // Ok<string>({value: 'hello'})
- * myStringDecoder().decode(123); // Err({ issues: [{ message: 'Expected a string', path: [] }] })
+ * myStringDecoder().decode(123); // Err({ issues: [{ code: 'custom', message: 'Expected a string', path: [] }] })
  * ```
  *
  * @template T - The type that this decoder will produce when successful
@@ -62,7 +42,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * @param decodeFn - A function that takes a JSON object and returns a Result<T>
    * @category Constructor
    */
-  constructor(private decodeFn: (json: any) => Result.Result<T>) {}
+  constructor(private decodeFn: (json: unknown) => Result.Result<T>) {}
 
   /**
    * Unwraps a decoder into the plain decode function that the shared schema factories in `src/internal` take.
@@ -79,31 +59,29 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * Parses a JSON object of type <T> and returns the decoded value or throws an error
    * @param json The JSON object to decode
    * @returns The decoded value of type T
-   * @throws {Error} Throws an Error whose message describes the failure and whose `cause` contains the structured `DecodingIssue[]`
+   * @throws A {@link Result.DecodingError} when the JSON object is not valid. Its `issues` property holds the structured `DecodingIssue[]`
    * @category Entry Point
    *
    * @example
    * ```ts
    * JsonDecoder.string().parse('hello'); // 'hello'
-   * JsonDecoder.string().parse(123); // throws Error('123 is not a valid string')
+   * JsonDecoder.string().parse(123); // throws DecodingError('123 is not a valid string')
    *
    * // The thrown message prefixes each failure with its location, array indices use bracket notation:
    * const decoder = JsonDecoder.object({ items: JsonDecoder.array(JsonDecoder.number()) });
-   * decoder.parse({ items: ['x'] }); // throws Error('items[0]: "x" is not a valid number')
+   * decoder.parse({ items: ['x'] }); // throws DecodingError('items[0]: "x" is not a valid number')
    * ```
    */
-  parse(json: any): T {
-    const result = this.decode(json);
-    if (result.isOk()) {
-      return result.value;
-    } else {
-      const failure = result as Result.Err<T>;
-      throw new Error(formatIssues(failure.issues), { cause: failure.issues });
-    }
+  parse(json: unknown): T {
+    return Result.unwrap(this.decode(json));
   }
 
   /**
    * Decodes a JSON object of type <T> and returns a Result<T>
+   *
+   * Does not throw on invalid input. An exception from a {@link map}, {@link flatMap} or `fallback` callback, or from a getter in the input, reaches the caller.
+   * So does the `RangeError` of a `lazy` or `allOf` decoder when the input is circular or nested too deeply.
+   *
    * @param json The JSON object to decode
    * @returns A Result containing either the decoded value or an error message
    * @category Entry Point
@@ -114,8 +92,8 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * JsonDecoder.string().decode(5); // Err({ issues: [{ message: '5 is not a valid string', path: [] }] })
    * ```
    */
-  decode(json: any): Result.Result<T> {
-    return this.decodeFn(json);
+  decode(json: unknown): Result.Result<T> {
+    return toPlainResult(this.decodeFn(json));
   }
 
   /**
@@ -123,32 +101,14 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * @see [Standard Schema](https://standardschema.dev)
    * @category Entry Point
    */
-  '~standard': StandardSchemaV1.Props<unknown, T> = {
-    version: 1 as const,
-    vendor: 'ts.data.json',
-    validate: (value: unknown): StandardSchemaV1.Result<T> => {
-      const result = this.decode(value);
-      if (result.isOk()) {
-        return { value: result.value };
-      } else {
-        const failure = result as Result.Err<T>;
-        return {
-          issues: failure.issues.map(issue => ({
-            message: issue.message,
-            path:
-              issue.path.length > 0
-                ? issue.path.map(segment => ({ key: segment }))
-                : undefined
-          }))
-        };
-      }
-    }
-  };
+  '~standard': StandardSchemaV1.Props<unknown, T> = standardSchemaProps(
+    (json: unknown) => this.decode(json)
+  );
 
   /**
    * Decodes a JSON object of type <T> and returns a Promise<T>
    * @param json The JSON object to decode
-   * @returns A Promise that resolves with the decoded value or rejects with an error message
+   * @returns A Promise that resolves with the decoded value or rejects with a {@link Result.DecodingError}
    * @category Entry Point
    *
    * @example
@@ -157,18 +117,9 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * JsonDecoder.string().decodePromise(2).catch(err => console.log(err.message)); // '2 is not a valid string'
    * ```
    */
-  decodePromise(json: any): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const result = this.decode(json);
-      if (result.isOk()) {
-        return resolve(result.value);
-      } else {
-        const failure = result as Result.Err<T>;
-        return reject(
-          new Error(formatIssues(failure.issues), { cause: failure.issues })
-        );
-      }
-    });
+  decodePromise(json: unknown): Promise<T> {
+    // An exception in the executor rejects the promise.
+    return new Promise(resolve => resolve(Result.unwrap(this.decode(json))));
   }
 
   /**
@@ -188,14 +139,8 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   map<O>(fn: (value: T) => O): Decoder<O> {
-    const decode = toNestedFn(this.decodeFn);
-    return new Decoder<O>(
-      toPublicFn((json: any) => {
-        const result = decode(json);
-        return result.isOk()
-          ? Result.ok(fn(result.value))
-          : copyFailure(result);
-      })
+    return new Decoder<O>((json: unknown) =>
+      Result.mapOk(this.decodeFn(json), fn)
     );
   }
 
@@ -209,7 +154,7 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```ts
    * const adultDecoder = JsonDecoder.number().flatMap(age =>
    *   age >= 18
-   *     ? JsonDecoder.succeed()
+   *     ? JsonDecoder.constant(age)
    *     : JsonDecoder.fail(`Age ${age} is less than 18`)
    * );
    * adultDecoder.decode(18); // Ok<number>({value: 18})
@@ -217,19 +162,9 @@ export class Decoder<T> implements StandardSchemaV1<unknown, T> {
    * ```
    */
   flatMap<O>(fn: (value: T) => Decoder<O>): Decoder<O> {
-    const decode = toNestedFn(this.decodeFn);
-    return new Decoder<O>(
-      toPublicFn((json: any) => {
-        const result = decode(json);
-        if (!result.isOk()) {
-          return copyFailure(result);
-        }
-        const next = fn(result.value);
-        // A subclass or a test can replace `decode`.
-        return next.decode === Decoder.prototype.decode
-          ? toNestedFn(next.decodeFn)(json)
-          : next.decode(json);
-      })
-    );
+    return new Decoder<O>((json: unknown) => {
+      const result = this.decodeFn(json);
+      return result.ok ? fn(result.value).decodeFn(json) : result;
+    });
   }
 }

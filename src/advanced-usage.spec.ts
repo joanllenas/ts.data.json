@@ -1,27 +1,12 @@
 import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
-import { Decoder, Err, err, FromDecoder, Ok, ok, Result } from './index';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const expectOk = <T>(result: Result<T>, expectedValue: T) => {
-  expect(result).toBeInstanceOf(Ok);
-  expect(result).toEqual(ok(expectedValue));
-};
-
-const expectErrWithIssues = <T>(
-  result: Result<T>,
-  expectedIssues: ReadonlyArray<{
-    message: string;
-    path: ReadonlyArray<string | number>;
-  }>
-) => {
-  expect(result).toBeInstanceOf(Err);
-  expect((result as Err<T>).issues).toEqual(expectedIssues);
-};
+import { customIssue, Decoder, err, type FromDecoder, ok } from './index';
+import {
+  expectErrWithIssues,
+  expectIssues,
+  expectOk
+} from '../test/assert-result';
 
 // ---------------------------------------------------------------------------
 // Custom Decoders
@@ -33,7 +18,7 @@ describe('advanced-usage -- custom decoders', () => {
       if (typeof json === 'string') {
         return ok(json);
       } else {
-        return err([{ message: 'Expected a string', path: [] }]);
+        return err([customIssue('Expected a string')]);
       }
     });
 
@@ -52,7 +37,7 @@ describe('advanced-usage -- custom decoders', () => {
     const emailDecoder = JsonDecoder.string().flatMap(email => {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       return emailRegex.test(email)
-        ? JsonDecoder.succeed()
+        ? JsonDecoder.constant(email)
         : JsonDecoder.fail(`Invalid email format: ${email}`);
     });
 
@@ -72,7 +57,7 @@ describe('advanced-usage -- custom decoders', () => {
       const date = new Date(str);
       return isNaN(date.getTime())
         ? JsonDecoder.fail(`Invalid date format: ${str}`)
-        : JsonDecoder.succeed();
+        : JsonDecoder.constant(str);
     });
 
     it('decodes a valid date string', () => {
@@ -89,7 +74,7 @@ describe('advanced-usage -- custom decoders', () => {
   describe('range decoder', () => {
     const ageDecoder = JsonDecoder.number().flatMap(age => {
       return age >= 0 && age <= 120
-        ? JsonDecoder.succeed()
+        ? JsonDecoder.constant(age)
         : JsonDecoder.fail(`Age must be between 0 and 120, got: ${age}`);
     });
 
@@ -101,6 +86,69 @@ describe('advanced-usage -- custom decoders', () => {
       expectErrWithIssues(ageDecoder.decode(200), [
         { message: 'Age must be between 0 and 120, got: 200', path: [] }
       ]);
+    });
+  });
+
+  describe('type guard decoder', () => {
+    function guard<T>(
+      isValid: (value: unknown) => value is T,
+      expected: string
+    ): Decoder<T> {
+      return JsonDecoder.unknown().flatMap(value =>
+        isValid(value)
+          ? JsonDecoder.constant(value)
+          : JsonDecoder.fail(`not a valid ${expected}`)
+      );
+    }
+
+    type Tier = 'free' | 'pro';
+    const isTier = (value: unknown): value is Tier =>
+      value === 'free' || value === 'pro';
+    const tierDecoder = guard(isTier, 'tier');
+
+    it('decodes a value that the guard accepts', () => {
+      expectOk(tierDecoder.decode('pro'), 'pro');
+    });
+
+    it('fails for a value that the guard rejects', () => {
+      expectErrWithIssues(tierDecoder.decode('gold'), [
+        { message: 'not a valid tier', path: [] }
+      ]);
+    });
+  });
+
+  describe('compare two fields', () => {
+    const signUpDecoder = JsonDecoder.object({
+      password: JsonDecoder.string(),
+      repeated: JsonDecoder.string()
+    }).flatMap(form =>
+      form.password === form.repeated
+        ? JsonDecoder.constant(form)
+        : JsonDecoder.fail([
+            JsonDecoder.customIssue('Passwords do not match', ['repeated'])
+          ])
+    );
+
+    it('decodes two equal fields', () => {
+      const form = { password: 'abc', repeated: 'abc' };
+      expectOk(signUpDecoder.decode(form), form);
+    });
+
+    it('reports the path of the failing field', () => {
+      const form = { password: 'abc', repeated: 'abd' };
+      const issue = {
+        code: 'custom',
+        message: 'Passwords do not match'
+      } as const;
+      expectErrWithIssues(signUpDecoder.decode(form), [
+        { ...issue, path: ['repeated'] }
+      ]);
+      expectErrWithIssues(
+        JsonDecoder.object({ account: signUpDecoder }).decode({
+          account: form
+        }),
+        [{ ...issue, path: ['account', 'repeated'] }]
+      );
     });
   });
 });
@@ -137,10 +185,10 @@ describe('advanced-usage -- recursive types', () => {
     expectOk(treeDecoder.decode(validTree), {
       value: 'root',
       children: [
-        { value: 'child1', children: undefined },
+        { value: 'child1' },
         {
           value: 'child2',
-          children: [{ value: 'grandchild', children: undefined }]
+          children: [{ value: 'grandchild' }]
         }
       ]
     });
@@ -158,6 +206,62 @@ describe('advanced-usage -- recursive types', () => {
     expectErrWithIssues(treeDecoder.decode(badTree), [
       { message: '12 is not a valid string', path: ['children', 2, 'value'] }
     ]);
+  });
+
+  describe('recursive unions', () => {
+    type Expression =
+      | { kind: 'value'; value: number }
+      | { kind: 'negate'; operand: Expression }
+      | { kind: 'double'; operand: Expression };
+
+    /** The decoder of the guide, and a count of the times that it reads the innermost value. */
+    const createDecoder = (combine: 'discriminatedUnion' | 'oneOf') => {
+      let reads = 0;
+      const operand = JsonDecoder.lazy(() => expressionDecoder);
+      const variants = {
+        value: JsonDecoder.object({
+          kind: JsonDecoder.literal('value'),
+          value: JsonDecoder.number().map(value => {
+            reads++;
+            return value;
+          })
+        }),
+        negate: JsonDecoder.object({
+          kind: JsonDecoder.literal('negate'),
+          operand
+        }),
+        double: JsonDecoder.object({
+          kind: JsonDecoder.literal('double'),
+          operand
+        })
+      };
+      const expressionDecoder: Decoder<Expression> =
+        combine === 'oneOf'
+          ? JsonDecoder.oneOf<Expression>([
+              variants.value,
+              variants.negate,
+              variants.double
+            ])
+          : JsonDecoder.discriminatedUnion('kind', variants);
+      return { decoder: expressionDecoder, readsOf: () => reads };
+    };
+
+    const nest = (levels: number): Expression =>
+      levels === 0
+        ? { kind: 'value', value: 1 }
+        : { kind: 'double', operand: nest(levels - 1) };
+
+    it('discriminatedUnion decodes each level once', () => {
+      const { decoder, readsOf } = createDecoder('discriminatedUnion');
+      expectOk(decoder.decode(nest(10)), nest(10));
+      expect(readsOf()).toBe(1);
+    });
+
+    it('oneOf decodes the inner value twice as often for each level', () => {
+      const { decoder, readsOf } = createDecoder('oneOf');
+      expectOk(decoder.decode(nest(10)), nest(10));
+      expect(readsOf()).toBe(2 ** 10);
+    });
   });
 });
 
@@ -205,9 +309,9 @@ describe('advanced-usage -- union types and type discrimination', () => {
       { type: 'rectangle', width: 10, height: 20 }
     ];
 
-    const result = JsonDecoder.array(shapeDecoder)
-      .decode(shapes)
-      .map(decodedShapes =>
+    const result = JsonDecoder.mapOk(
+      JsonDecoder.array(shapeDecoder).decode(shapes),
+      decodedShapes =>
         decodedShapes.map(shape => {
           if (shape.type === 'circle') {
             return `Circle area: ${Math.PI * shape.radius ** 2}`;
@@ -215,7 +319,7 @@ describe('advanced-usage -- union types and type discrimination', () => {
             return `Rectangle area: ${shape.width * shape.height}`;
           }
         })
-      );
+    );
 
     expectOk(result, ['Circle area: 78.53981633974483', 'Rectangle area: 200']);
   });
@@ -227,6 +331,32 @@ describe('advanced-usage -- union types and type discrimination', () => {
     );
   });
 
+  it('oneOf reports one issue with the failure of each alternative', () => {
+    const productIdDecoder = JsonDecoder.oneOf([
+      JsonDecoder.string(),
+      JsonDecoder.object({ id: JsonDecoder.string() }).map(
+        product => product.id
+      )
+    ]);
+    const orderDecoder = JsonDecoder.object({ product: productIdDecoder });
+
+    expectErrWithIssues(orderDecoder.decode({ product: 5 }), [
+      {
+        message:
+          'no alternative matched (5 is not a valid string or 5 is not a valid object)',
+        path: ['product']
+      }
+    ]);
+
+    const result = orderDecoder.decode({ product: {} });
+    const [issue] = result.ok ? [] : result.issues;
+    expect(issue.path).toEqual(['product']);
+    expectIssues(issue.alternatives, [
+      { message: '{} is not a valid string', path: [] },
+      { message: 'missing key, expected string', path: ['id'] }
+    ]);
+  });
+
   it('lists the expected tags for an unknown discriminator', () => {
     expectErrWithIssues(shapeDecoder.decode({ type: 'triangle' }), [
       {
@@ -235,6 +365,155 @@ describe('advanced-usage -- union types and type discrimination', () => {
         path: ['type']
       }
     ]);
+  });
+});
+
+describe('advanced-usage -- unions with missing members', () => {
+  type Severity = 'error' | 'warning';
+  type Shape =
+    | { type: 'circle'; radius: number }
+    | { type: 'rectangle'; width: number; height: number };
+
+  const circleDecoder = JsonDecoder.object({
+    type: JsonDecoder.literal('circle'),
+    radius: JsonDecoder.number()
+  });
+  const rectangleDecoder = JsonDecoder.object({
+    type: JsonDecoder.literal('rectangle'),
+    width: JsonDecoder.number(),
+    height: JsonDecoder.number()
+  });
+
+  it('a decoder with a missing member compiles', () => {
+    const severityDecoder: Decoder<Severity> = JsonDecoder.literals(['error']);
+    const shapeDecoder: Decoder<Shape> = JsonDecoder.discriminatedUnion(
+      'type',
+      { circle: circleDecoder }
+    );
+    expect(severityDecoder.decode('warning').ok).toBe(false);
+    expect(
+      shapeDecoder.decode({ type: 'rectangle', width: 1, height: 2 }).ok
+    ).toBe(false);
+  });
+
+  it('satisfies requires each member of a union of strings', () => {
+    const severityDecoder: Decoder<Severity> = JsonDecoder.enumeration({
+      error: 'error',
+      warning: 'warning'
+    } satisfies { [Member in Severity]: Member });
+    expectOk(severityDecoder.decode('error'), 'error');
+    expectOk(severityDecoder.decode('warning'), 'warning');
+
+    // @ts-expect-error `warning` is missing
+    const incomplete = { error: 'error' } satisfies {
+      [Member in Severity]: Member;
+    };
+    expect(JsonDecoder.enumeration(incomplete).decode('warning').ok).toBe(
+      false
+    );
+  });
+
+  it('satisfies requires each tag of a discriminated union', () => {
+    type Variants = Record<Shape['type'], Decoder<Shape>>;
+    const shapeDecoder: Decoder<Shape> = JsonDecoder.discriminatedUnion(
+      'type',
+      {
+        circle: circleDecoder,
+        rectangle: rectangleDecoder
+      } satisfies Variants
+    );
+    const circle = { type: 'circle', radius: 5 } as const;
+    expectOk(shapeDecoder.decode(circle), circle);
+
+    // @ts-expect-error `rectangle` is missing
+    const incomplete = { circle: circleDecoder } satisfies Variants;
+    const unknownTag = {
+      circle: circleDecoder,
+      rectangle: rectangleDecoder,
+      // @ts-expect-error `square` is not a tag of the union
+      square: rectangleDecoder
+    } satisfies Variants;
+    const renamedTag = {
+      // @ts-expect-error the literal is not a tag of the union
+      circle: JsonDecoder.object({
+        type: JsonDecoder.literal('round'),
+        radius: JsonDecoder.number()
+      }),
+      rectangle: rectangleDecoder
+    } satisfies Variants;
+    // TypeScript does not report this one.
+    const wrongOrder = {
+      circle: rectangleDecoder,
+      rectangle: circleDecoder
+    } satisfies Variants;
+
+    for (const variants of [incomplete, unknownTag, renamedTag, wrongOrder]) {
+      const decoder = JsonDecoder.discriminatedUnion('type', variants);
+      expect(
+        decoder.decode({ type: 'rectangle', width: 1, height: 2 }).ok &&
+          decoder.decode(circle).ok
+      ).toBe(variants === unknownTag);
+    }
+  });
+
+  it('satisfies with Extract also reports two variants in the wrong order', () => {
+    type VariantByTag = {
+      [Tag in Shape['type']]: Decoder<Extract<Shape, { type: Tag }>>;
+    };
+    const shapeDecoder: Decoder<Shape> = JsonDecoder.discriminatedUnion(
+      'type',
+      {
+        circle: circleDecoder,
+        rectangle: rectangleDecoder
+      } satisfies VariantByTag
+    );
+    const circle = { type: 'circle', radius: 5 } as const;
+    expectOk(shapeDecoder.decode(circle), circle);
+
+    const wrongOrder = {
+      // @ts-expect-error the literal is a different tag of the union
+      circle: rectangleDecoder,
+      // @ts-expect-error the literal is a different tag of the union
+      rectangle: circleDecoder
+    } satisfies VariantByTag;
+    const decoder = JsonDecoder.discriminatedUnion('type', wrongOrder);
+    expect(decoder.decode(circle).ok).toBe(false);
+  });
+
+  it('satisfies with Extract rejects a correct decoder for a member with several tags', () => {
+    type Lookup =
+      | { status: 'found'; year: string }
+      | { status: 'none' | 'failed'; reason: string };
+    const foundDecoder = JsonDecoder.object({
+      status: JsonDecoder.literal('found'),
+      year: JsonDecoder.string()
+    });
+    const missingDecoder = JsonDecoder.object({
+      status: JsonDecoder.literals(['none', 'failed']),
+      reason: JsonDecoder.string()
+    });
+    const variants = {
+      found: foundDecoder,
+      none: missingDecoder,
+      failed: missingDecoder
+    } satisfies Record<Lookup['status'], Decoder<Lookup>>;
+    const extracted = {
+      found: foundDecoder,
+      // @ts-expect-error `Extract` gives `never` for this tag
+      none: missingDecoder,
+      // @ts-expect-error `Extract` gives `never` for this tag
+      failed: missingDecoder
+    } satisfies {
+      [Tag in Lookup['status']]: Decoder<Extract<Lookup, { status: Tag }>>;
+    };
+    const failed = { status: 'failed', reason: 'timeout' } as const;
+    for (const mapping of [variants, extracted]) {
+      const decoder: Decoder<Lookup> = JsonDecoder.discriminatedUnion(
+        'status',
+        mapping
+      );
+      expectOk(decoder.decode(failed), failed);
+    }
   });
 });
 
@@ -324,7 +603,12 @@ describe('advanced-usage -- strict object validation', () => {
   it('fails when the object has an unknown extra key', () => {
     expectErrWithIssues(
       strictUserDecoder.decode({ id: 1, name: 'John', extra: 'field' }),
-      [{ message: 'Unknown key "extra" found in strict object', path: [] }]
+      [
+        {
+          message: 'Unknown key "extra" found in strict object',
+          path: ['extra']
+        }
+      ]
     );
   });
 });
@@ -376,7 +660,7 @@ describe('advanced-usage -- validation factories', () => {
   const createRangeDecoder = (min: number, max: number, name: string) =>
     JsonDecoder.number().flatMap(n =>
       n >= min && n <= max
-        ? JsonDecoder.succeed()
+        ? JsonDecoder.constant(n)
         : JsonDecoder.fail(`${name} must be between ${min} and ${max}`)
     );
 

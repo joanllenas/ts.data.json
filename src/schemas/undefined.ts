@@ -25,12 +25,3 @@ import { undefinedFn } from '../internal/schemas';
 export function undefinedValue(): Decoder<undefined> {
   return new Decoder(undefinedFn());
 }
-
-// A bare `export { undefinedValue as undefined }` loses the tag in the emitted declarations.
-/**
- * @deprecated Use {@link undefinedValue} instead. Removed in 5.0.0.
- * @category Primitives
- */
-const undefinedAlias = undefinedValue;
-
-export { undefinedAlias as undefined };

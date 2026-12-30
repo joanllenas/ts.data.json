@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -76,24 +76,60 @@ describe('published package contract', () => {
     const esmMini = await import(
       resolve(root, pkg.exports['./mini'].import.default)
     );
-    expect(esm.string().decode('x').isOk()).toBe(true);
-    expect(cjs.string().decode('x').isOk()).toBe(true);
-    expect(esmMini.decode(esmMini.string(), 'x').isOk()).toBe(true);
+    expect(esm.string().decode('x').ok).toBe(true);
+    expect(cjs.string().decode('x').ok).toBe(true);
+    expect(esmMini.decode(esmMini.string(), 'x').ok).toBe(true);
   });
 
-  it('keeps the deprecation tags on the aliases removed in 5.0.0', () => {
-    // Without the tag, editors show no warning before 5.0.0 removes the aliases.
-    // Main entry only. Delete this test together with the aliases.
-    const declarations = [
-      'dist/types/src/schemas/null.d.ts',
-      'dist/types/src/schemas/undefined.d.ts',
-      'dist/types-cjs/src/schemas/null.d.cts',
-      'dist/types-cjs/src/schemas/undefined.d.cts'
+  it('parse() throws the exported DecodingError in each built artifact', async () => {
+    // The build is minified, so the class name is not reliable but `name` must be.
+    const artifacts = [
+      {
+        main: await import(resolve(root, pkg.exports['.'].import.default)),
+        mini: await import(resolve(root, pkg.exports['./mini'].import.default))
+      },
+      {
+        main: require_(resolve(root, pkg.exports['.'].require.default)),
+        mini: require_(resolve(root, pkg.exports['./mini'].require.default))
+      }
     ];
-    for (const path of declarations) {
-      expect(readFileSync(resolve(root, path), 'utf8')).toContain(
-        '@deprecated'
-      );
+    for (const { main, mini } of artifacts) {
+      expect(mini.DecodingError).toBe(main.DecodingError);
+      expect(() => main.string().parse(1)).toThrow(main.DecodingError);
+      expect(new main.DecodingError([]).name).toBe('DecodingError');
+    }
+  });
+
+  it('every source map contains its sources', () => {
+    // The package does not contain `src/`, so a map without `sourcesContent` refers to a missing file.
+    // TypeScript never adds `sourcesContent` to a declaration map, so `declarationMap` must stay off.
+    const dist = resolve(root, 'dist');
+    const maps = readdirSync(dist, {
+      recursive: true,
+      encoding: 'utf8'
+    }).filter(path => path.endsWith('.map'));
+    expect(maps.length).toBeGreaterThan(0);
+    expect(
+      maps.filter(path => {
+        const map = JSON.parse(readFileSync(resolve(dist, path), 'utf8'));
+        return map.sourcesContent?.length !== map.sources.length;
+      })
+    ).toEqual([]);
+  });
+
+  it('publishes no declaration with the internal tag', () => {
+    // `check:consumer` detects the opposite error, a tag on a type that a public signature uses.
+    for (const tree of ['dist/types', 'dist/types-cjs']) {
+      const files = readdirSync(resolve(root, tree), {
+        recursive: true,
+        encoding: 'utf8'
+      }).filter(path => /\.d\.c?ts$/.test(path));
+      expect(files.length).toBeGreaterThan(0);
+      expect(
+        files.filter(path =>
+          readFileSync(resolve(root, tree, path), 'utf8').includes('@internal')
+        )
+      ).toEqual([]);
     }
   });
 });

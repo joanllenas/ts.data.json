@@ -24,13 +24,20 @@ export default defineConfig({
   plugins: [
     dts({
       // A `.d.ts` in a `"type": "module"` package is read as ESM, so `require` needs `.d.cts`.
-      // package.json points to `dist/types/src/`. Without `entryRoot`, the plugin removes `src/`.
-      entryRoot: '.',
+      // package.json points to `dist/types/index.d.ts`, so the output path must not contain `src/`.
+      entryRoot: 'src',
       outDirs: [
         'dist/types',
         { dir: 'dist/types-cjs', moduleFormat: 'cjs' }
       ],
-      exclude: ['**/*.spec.ts', '**/*.type-test.ts']
+      exclude: [
+        '**/*.spec.ts',
+        '**/*.type-test.ts',
+        // Every export of these files is internal, so `stripInternal` leaves an empty declaration.
+        'src/internal/nested-failures.ts',
+        'src/internal/schemas.ts',
+        'src/utils/errors.ts'
+      ]
     })
   ],
   test: {

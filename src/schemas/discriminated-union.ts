@@ -22,6 +22,9 @@ import type { DecodeFn } from '../internal/runtime';
  * variants are objects sharing a literal "tag" field (`kind`, `type`, `status`,
  * etc...). It gives precise, single-variant errors that `oneOf` cannot.
  *
+ * TypeScript does not report a missing tag when you assign the result to the decoder of a larger union.
+ * It also does not compare a key of `mapping` with the literal in its variant.
+ *
  * @category Utils
  * @param discriminant The name of the field that holds the tag value.
  * @param mapping An object mapping each tag value to its variant decoder.
@@ -57,15 +60,13 @@ import type { DecodeFn } from '../internal/runtime';
  * // }] })
  * ```
  */
-export function discriminatedUnion<M extends Record<string, Decoder<any>>>(
+export function discriminatedUnion<M extends Record<string, Decoder<unknown>>>(
   discriminant: string,
   mapping: M
 ): Decoder<FromDecoder<M[keyof M]>> {
   const variants: Record<string, DecodeFn<any>> = {};
-  for (const tag in mapping) {
-    if (Object.prototype.hasOwnProperty.call(mapping, tag)) {
-      variants[tag] = Decoder.toDecodeFn(mapping[tag]);
-    }
+  for (const [tag, decoder] of Object.entries(mapping)) {
+    variants[tag] = Decoder.toDecodeFn(decoder);
   }
   return new Decoder<FromDecoder<M[keyof M]>>(
     discriminatedUnionFn(discriminant, variants)
