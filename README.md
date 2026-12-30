@@ -109,9 +109,9 @@ Both entry points bundle only the decoders you import. What `mini` removes is th
 
 | What you import                             | main entry      | `mini`          |
 | ------------------------------------------- | --------------- | --------------- |
-| `string()` alone                            | 1457 B / 631 B  | 452 B / 269 B   |
-| object + string + number + array + optional | 2562 B / 1033 B | 1451 B / 673 B  |
-| the whole API                               | 6909 B / 2214 B | 6057 B / 2108 B |
+| `string()` alone                            | 1917 B / 868 B  | 503 B / 308 B   |
+| object + string + number + array + optional | 3968 B / 1672 B | 2676 B / 1230 B |
+| the whole API                               | 9202 B / 3348 B | 8266 B / 3198 B |
 
 So the saving is about 1 kB minified, which matters most for an app that uses only a few decoders. Reach for `mini` when you are counting bytes, and for the main entry when you prefer the chained method style.
 

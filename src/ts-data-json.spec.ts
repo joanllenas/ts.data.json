@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 // The published entry point, so a dropped or renamed export fails this suite.
 import * as JsonDecoder from './index';
 import { Decoder, Err, err, FromDecoder, Ok, ok, Result } from './index';
-import { primitiveError } from './utils/errors';
 import type { StandardSchemaV1 } from './utils/standard-schema-v1';
 
 // Test utils
+const primitiveError = (value: unknown, tag: string) => [
+  { message: `${JSON.stringify(value)} is not a valid ${tag}`, path: [] }
+];
 const expectOkWithValue = <a>(result: Result<a>, expectedValue: a) => {
   expect(result).toBeInstanceOf(Ok);
   expect(result).toEqual(ok(expectedValue));

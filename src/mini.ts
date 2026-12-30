@@ -16,7 +16,8 @@
  * @category Mini entry point
  */
 
-import { ok, err, type Result, type DecodingIssue } from './utils/result';
+import { ok, type Result, type DecodingIssue } from './utils/result';
+import { copyFailure, toNestedFn, toPublicFn } from './internal/failures';
 import { formatIssues, type DecodeFn } from './internal/runtime';
 import type {
   OutputOf,
@@ -445,10 +446,11 @@ export function map<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => O
 ): Decoder<O> {
-  return (json: any) => {
-    const result = decoder(json);
-    return result.isOk() ? ok(fn(result.value)) : err<O>(result.issues);
-  };
+  const decode = toNestedFn(decoder);
+  return toPublicFn((json: any) => {
+    const result = decode(json);
+    return result.isOk() ? ok(fn(result.value)) : copyFailure(result);
+  });
 }
 
 /**
@@ -467,10 +469,13 @@ export function flatMap<T, O>(
   decoder: Decoder<T>,
   fn: (value: T) => Decoder<O>
 ): Decoder<O> {
-  return (json: any) => {
-    const result = decoder(json);
-    return result.isOk() ? fn(result.value)(json) : err<O>(result.issues);
-  };
+  const decode = toNestedFn(decoder);
+  return toPublicFn((json: any) => {
+    const result = decode(json);
+    return result.isOk()
+      ? toNestedFn(fn(result.value))(json)
+      : copyFailure(result);
+  });
 }
 
 /**

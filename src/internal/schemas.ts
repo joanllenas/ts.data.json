@@ -15,11 +15,16 @@
 import { ok, err, type DecodingIssue } from '../utils/result';
 import type { DecodeFn } from './runtime';
 import {
-  appendIssues,
-  primitiveError,
-  prependPath,
-  renderValue
-} from '../utils/errors';
+  addFailure,
+  IssueGroup,
+  NestedErr,
+  toNestedFn,
+  toPublicFn,
+  type Failure,
+  type IssueItem,
+  type NestedDecodeFn
+} from './failures';
+import { rejectValue, renderValue } from '../utils/errors';
 import type { EmptyObject } from './types';
 
 export type { EmptyObject } from './types';
@@ -42,7 +47,7 @@ export type FieldSpec<D> = D | { fromKey: string; decoder: D };
 export type ObjectField = {
   key: string;
   sourceKey: string;
-  decode: DecodeFn<unknown>;
+  decode: NestedDecodeFn<unknown>;
 };
 
 /**
@@ -73,10 +78,10 @@ export function normalizeFields<D>(
         fields.push({
           key,
           sourceKey: spec.fromKey,
-          decode: toFn(spec.decoder)
+          decode: toNestedFn(toFn(spec.decoder))
         });
       } else {
-        fields.push({ key, sourceKey: key, decode: toFn(spec) });
+        fields.push({ key, sourceKey: key, decode: toNestedFn(toFn(spec)) });
       }
     }
   }
@@ -90,35 +95,30 @@ export function normalizeFields<D>(
 /** @internal */
 export function stringFn(): DecodeFn<string> {
   return (json: any) =>
-    typeof json === 'string' ? ok(json) : err(primitiveError(json, 'string'));
+    typeof json === 'string' ? ok(json) : rejectValue(json, 'a valid string');
 }
 
 /** @internal */
 export function numberFn(): DecodeFn<number> {
   return (json: any) =>
-    typeof json === 'number' ? ok(json) : err(primitiveError(json, 'number'));
+    typeof json === 'number' ? ok(json) : rejectValue(json, 'a valid number');
 }
 
 /** @internal */
 export function booleanFn(): DecodeFn<boolean> {
   return (json: any) =>
-    typeof json === 'boolean' ? ok(json) : err(primitiveError(json, 'boolean'));
+    typeof json === 'boolean' ? ok(json) : rejectValue(json, 'a valid boolean');
 }
 
 /** @internal */
 export function nullFn(): DecodeFn<null> {
-  return (json: any) =>
-    json === null
-      ? ok(null)
-      : err([{ message: `${renderValue(json)} is not null`, path: [] }]);
+  return (json: any) => (json === null ? ok(null) : rejectValue(json, 'null'));
 }
 
 /** @internal */
 export function undefinedFn(): DecodeFn<undefined> {
   return (json: any) =>
-    json === undefined
-      ? ok(undefined)
-      : err([{ message: `${renderValue(json)} is not undefined`, path: [] }]);
+    json === undefined ? ok(undefined) : rejectValue(json, 'undefined');
 }
 
 /** @internal */
@@ -141,12 +141,7 @@ export function literalFn<const T>(value: T): DecodeFn<T> {
   return (json: any) =>
     json === value
       ? ok<T>(value)
-      : err<T>([
-          {
-            message: `${renderValue(json)} is not exactly ${renderValue(value)}`,
-            path: []
-          }
-        ]);
+      : rejectValue(json, `exactly ${renderValue(value)}`);
 }
 
 /** @internal */
@@ -156,7 +151,7 @@ export function enumerationFn<E>(enumObj: object): DecodeFn<E> {
     if (enumValue !== undefined) {
       return ok<E>(enumValue);
     }
-    return err<E>(primitiveError(json, 'enum value'));
+    return rejectValue(json, 'a valid enum value');
   };
 }
 
@@ -165,7 +160,7 @@ export function emptyObjectFn(): DecodeFn<EmptyObject> {
   return (json: any) =>
     isNonArrayObject(json) && Object.keys(json).length === 0
       ? ok<EmptyObject>(json)
-      : err<EmptyObject>(primitiveError(json, 'empty object'));
+      : rejectValue(json, 'a valid empty object');
 }
 
 // ---------------------------------------------------------------------------
@@ -174,31 +169,29 @@ export function emptyObjectFn(): DecodeFn<EmptyObject> {
 
 /** @internal */
 export function arrayFn<T>(decode: DecodeFn<T>): DecodeFn<Array<T>> {
-  return (json: any) => {
+  const nestedFn = toNestedFn(decode);
+  return toPublicFn((json: any) => {
     if (json instanceof Array) {
       const arr: Array<T> = [];
-      const allIssues: DecodingIssue[] = [];
+      let failure: NestedErr | undefined;
       for (let i = 0; i < json.length; i++) {
-        const result = decode(json[i]);
+        const result = nestedFn(json[i]);
         if (result.isOk()) {
           arr.push(result.value);
         } else {
-          appendIssues(allIssues, prependPath(result.issues, i));
+          failure = addFailure(failure, result, i);
         }
       }
-      if (allIssues.length > 0) {
-        return err<Array<T>>(allIssues);
-      }
-      return ok<Array<T>>(arr);
+      return failure ?? ok<Array<T>>(arr);
     } else {
-      return err<Array<T>>(primitiveError(json, 'array'));
+      return rejectValue(json, 'a valid array');
     }
-  };
+  });
 }
 
 /** @internal */
 export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
-  return (json: any) => {
+  return toPublicFn((json: any) => {
     if (json instanceof Array) {
       if (json.length !== decoders.length) {
         return err([
@@ -209,48 +202,42 @@ export function tupleFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
         ]);
       }
       const arr: any[] = [];
-      const allIssues: DecodingIssue[] = [];
+      let failure: NestedErr | undefined;
       for (let i = 0; i < json.length; i++) {
-        const result = decoders[i](json[i]);
+        const result = toNestedFn(decoders[i])(json[i]);
         if (result.isOk()) {
           arr.push(result.value);
         } else {
-          appendIssues(allIssues, prependPath(result.issues, i));
+          failure = addFailure(failure, result, i);
         }
       }
-      if (allIssues.length > 0) {
-        return err(allIssues);
-      }
-      return ok(arr);
+      return failure ?? ok(arr);
     } else {
-      return err(primitiveError(json, 'tuple'));
+      return rejectValue(json, 'a valid tuple');
     }
-  };
+  });
 }
 
 /** @internal */
 export function objectFn<T>(fields: ReadonlyArray<ObjectField>): DecodeFn<T> {
-  return (json: any) => {
+  return toPublicFn<T>((json: any) => {
     if (isNonArrayObject(json)) {
       const result: any = {};
-      const allIssues: DecodingIssue[] = [];
+      let failure: NestedErr | undefined;
       for (let i = 0; i < fields.length; i++) {
         const field = fields[i];
         const r = field.decode(json[field.sourceKey]);
         if (r.isOk()) {
           setOwn(result, field.key, r.value);
         } else {
-          appendIssues(allIssues, prependPath(r.issues, field.key));
+          failure = addFailure(failure, r, field.key);
         }
       }
-      if (allIssues.length > 0) {
-        return err<T>(allIssues);
-      }
-      return ok<T>(result);
+      return failure ?? ok<T>(result);
     } else {
-      return err<T>(primitiveError(json, 'object'));
+      return rejectValue(json, 'a valid object');
     }
-  };
+  });
 }
 
 /** @internal */
@@ -260,12 +247,13 @@ export function objectStrictFn<T>(
   // The allowed JSON key for a field is its `fromKey` when it has one, and the TypeScript property name otherwise.
   // Both are already resolved in `sourceKey`, so the set is built once here rather than on every decode
   const allowedKeys = new Set<string>(fields.map(field => field.sourceKey));
-  return (json: any) => {
+  return toPublicFn<T>((json: any) => {
     if (isNonArrayObject(json)) {
-      const allIssues: DecodingIssue[] = [];
+      let failure: NestedErr | undefined;
       for (const key in json) {
         if (!allowedKeys.has(key)) {
-          allIssues.push({
+          failure ??= new NestedErr();
+          failure.items.push({
             message: `Unknown key "${key}" found in strict object`,
             path: []
           });
@@ -278,43 +266,38 @@ export function objectStrictFn<T>(
         if (r.isOk()) {
           setOwn(result, field.key, r.value);
         } else {
-          appendIssues(allIssues, prependPath(r.issues, field.key));
+          failure = addFailure(failure, r, field.key);
         }
       }
-      if (allIssues.length > 0) {
-        return err<T>(allIssues);
-      }
-      return ok<T>(result);
+      return failure ?? ok<T>(result);
     } else {
-      return err<T>(primitiveError(json, 'object'));
+      return rejectValue(json, 'a valid object');
     }
-  };
+  });
 }
 
 /** @internal */
 export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
-  return (json: any) => {
+  const nestedFn = toNestedFn(decode);
+  return toPublicFn((json: any) => {
     if (isNonArrayObject(json)) {
       const obj: { [K: string]: V } = {};
-      const allIssues: DecodingIssue[] = [];
+      let failure: NestedErr | undefined;
       for (const key in json) {
         if (Object.prototype.hasOwnProperty.call(json, key)) {
-          const result = decode(json[key]);
+          const result = nestedFn(json[key]);
           if (result.isOk()) {
             setOwn(obj, key, result.value);
           } else {
-            appendIssues(allIssues, prependPath(result.issues, key));
+            failure = addFailure(failure, result, key);
           }
         }
       }
-      if (allIssues.length > 0) {
-        return err<{ [K: string]: V }>(allIssues);
-      }
-      return ok<{ [K: string]: V }>(obj);
+      return failure ?? ok<{ [K: string]: V }>(obj);
     } else {
-      return err<{ [K: string]: V }>(primitiveError(json, 'object'));
+      return rejectValue(json, 'a valid object');
     }
-  };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -323,13 +306,18 @@ export function recordFn<V>(decode: DecodeFn<V>): DecodeFn<{ [K: string]: V }> {
 
 /** @internal */
 export function optionalFn<T>(decode: DecodeFn<T>): DecodeFn<T | undefined> {
-  return (json: any) =>
-    json === undefined ? ok<undefined>(undefined) : decode(json);
+  const nestedFn = toNestedFn(decode);
+  return toPublicFn((json: any) =>
+    json === undefined ? ok<undefined>(undefined) : nestedFn(json)
+  );
 }
 
 /** @internal */
 export function nullableFn<T>(decode: DecodeFn<T>): DecodeFn<T | null> {
-  return (json: any) => (json === null ? ok<T | null>(null) : decode(json));
+  const nestedFn = toNestedFn(decode);
+  return toPublicFn((json: any) =>
+    json === null ? ok<T | null>(null) : nestedFn(json)
+  );
 }
 
 /** @internal */
@@ -337,80 +325,211 @@ export function fallbackFn<T>(
   defaultValue: T,
   decode: DecodeFn<T>
 ): DecodeFn<T> {
+  const nestedFn = toNestedFn(decode);
   return (json: any) => {
-    const result = decode(json);
+    const result = nestedFn(json);
     return result.isOk() ? result : ok<T>(defaultValue);
   };
 }
 
 /** @internal */
 export function lazyFn<T>(mkDecode: () => DecodeFn<T>): DecodeFn<T> {
-  return (json: any) => mkDecode()(json);
+  // Not inside the decoder: a smaller function uses less of the call stack at each level of a recursive decoder.
+  const getNestedFn = () => toNestedFn(mkDecode());
+  return toPublicFn((json: any) => getNestedFn()(json));
 }
 
 /** @internal */
 export function oneOfFn<T>(decoders: ReadonlyArray<DecodeFn<T>>): DecodeFn<T> {
-  return (json: any) => {
-    const branches: ReadonlyArray<DecodingIssue>[] = [];
-    for (let i = 0; i < decoders.length; i++) {
-      const result = decoders[i](json);
+  return toPublicFn((json: any) => {
+    const failures: Failure[] = [];
+    // Without a counter, for the same reason as in `rejectAlternatives`.
+    while (failures.length < decoders.length) {
+      const result = toNestedFn(decoders[failures.length])(json);
       if (result.isOk()) {
         return result;
       }
-      branches.push(result.issues);
+      failures.push(result);
     }
-    // No alternative matched: report a summary followed by every alternative's failure.
-    // Issues sharing a path are collapsed into a single "X or Y" message so competing alternatives don't read as conjunctive requirements
-    return err<T>([
-      {
-        message: `no alternative matched (tried ${decoders.length})`,
-        path: []
-      },
-      ...collapseAlternatives(branches)
-    ]);
+    return rejectAlternatives(failures);
+  });
+}
+
+/** Not a part of `oneOfFn`: a smaller function uses less of the call stack at each level of a recursive decoder. */
+function rejectAlternatives(failures: ReadonlyArray<Failure>): NestedErr {
+  const rejection = new NestedErr();
+  for (const failure of failures) {
+    addFailure(rejection, failure);
+  }
+  // No alternative matched: report a summary followed by every alternative's failure.
+  // Issues sharing a path are collapsed into a single "X or Y" message so competing alternatives don't read as conjunctive requirements
+  const summary = {
+    message: `no alternative matched (tried ${failures.length})`,
+    path: []
   };
+  rejection.items = [summary, ...collapseAlternatives(rejection.items)];
+  return rejection;
 }
 
 /**
  * Collapses issues from competing branches into one issue per path, joining the distinct messages at that path with " or "
  */
 function collapseAlternatives(
-  branches: ReadonlyArray<ReadonlyArray<DecodingIssue>>
-): DecodingIssue[] {
-  const byPath = new Map<
-    string,
-    { path: ReadonlyArray<string | number>; messages: string[] }
-  >();
-  for (const branch of branches) {
-    for (const issue of branch) {
-      const key = JSON.stringify(issue.path);
-      const entry = byPath.get(key);
-      if (entry) {
-        if (!entry.messages.includes(issue.message)) {
-          entry.messages.push(issue.message);
-        }
+  items: ReadonlyArray<IssueItem>
+): ReadonlyArray<IssueItem> {
+  // The items of all alternatives form one group, and its key is not used.
+  const root = { current: new IssueGroup('', items, false) };
+  const openLists: ItemList[] = [];
+  addItems(openGroup(root, {}, openLists), openLists);
+  // A group is opened after the group that contains it, so the inner groups are complete first.
+  for (const { group, results } of openLists.reverse()) {
+    const items = results.map(toIssueItem);
+    group.current = new IssueGroup(group.current.segment, items, true);
+  }
+  return root.current.items;
+}
+
+/** All messages of one path. They are joined at the end, because equal messages are shown once. */
+type CollapsedIssue = { path: DecodingIssue['path']; messages: string[] };
+
+/** An open group gets a new `IssueGroup` at the end. An existing `IssueGroup` never changes. */
+type CollapsedGroup = { current: IssueGroup };
+
+type CollapsedItem = CollapsedIssue | CollapsedGroup;
+
+/**
+ * One location in a tree of paths.
+ * Not a map with the path as text: with a long key, a map compares the complete text of each path with many others.
+ */
+type PathNode = {
+  /** The list that created this location. */
+  source?: ItemList;
+  issue?: CollapsedIssue;
+  children?: Map<string | number, PathNode>;
+  /**
+   * Collapsed groups whose paths are different from all other paths in the tree. They are opened when a path reaches them.
+   * In a recursive `oneOf`, they contain the issues of all levels below, and most of them stay closed.
+   */
+  closed?: CollapsedGroup[];
+};
+
+/** The items of an open group. */
+type ItemList = {
+  group: CollapsedGroup;
+  items: ReadonlyArray<IssueItem>;
+  /** The next item to add. */
+  index: number;
+  /** The location where the paths of the items start. */
+  start: PathNode;
+  results: CollapsedItem[];
+  /** True when the paths of the items are different from all paths in the tree. */
+  isNew: boolean;
+};
+
+/**
+ * Adds each item to the results, or joins it with an earlier issue that has the same path.
+ * Uses a list of parents and not recursion, because deep input can overflow the call stack.
+ */
+function addItems(first: ItemList, openLists: ItemList[]): void {
+  const parents: ItemList[] = [];
+  let list: ItemList | undefined = first;
+  while (list) {
+    if (list.index === list.items.length) {
+      list = parents.pop();
+      continue;
+    }
+    const item: IssueItem = list.items[list.index++];
+    if (item instanceof IssueGroup) {
+      const node = childOf(list.start, item.segment, list, openLists);
+      const group: CollapsedGroup = { current: item };
+      list.results.push(group);
+      const isEmpty = !node.issue && !node.children;
+      if (item.isCollapsed && (isEmpty || hasOnlyOtherPaths(node, list))) {
+        (node.closed ??= []).push(group);
       } else {
-        byPath.set(key, { path: issue.path, messages: [issue.message] });
+        parents.push(list);
+        list = openGroup(group, node, openLists);
+      }
+    } else {
+      const { path, message } = item;
+      let node = list.start;
+      for (const segment of path) {
+        node = childOf(node, segment, list, openLists);
+      }
+      if (node.issue) {
+        node.issue.messages.push(message);
+      } else {
+        node.issue = { path, messages: [message] };
+        list.results.push(node.issue);
       }
     }
   }
-  return Array.from(byPath.values()).map(({ path, messages }) => ({
-    message: messages.join(' or '),
-    path
-  }));
+}
+
+/** Returns the location of `segment` inside `parent`. Opens its closed groups when `list` can have an equal path. */
+function childOf(
+  parent: PathNode,
+  segment: string | number,
+  list: ItemList,
+  openLists: ItemList[]
+): PathNode {
+  parent.children ??= new Map();
+  let child = parent.children.get(segment);
+  if (!child) {
+    child = { source: list };
+    parent.children.set(segment, child);
+  } else if (child.closed && !hasOnlyOtherPaths(child, list)) {
+    for (const group of child.closed) {
+      // The groups inside this group stay closed, so this is not a deep recursion.
+      addItems(openGroup(group, child, openLists, true), openLists);
+    }
+    child.closed = undefined;
+  }
+  return child;
+}
+
+/** True when the items of `list` have no path that is already in `node`. */
+function hasOnlyOtherPaths(node: PathNode, list: ItemList): boolean {
+  // The paths inside a collapsed group are different from each other.
+  return list.isNew || (node.source === list && list.group.current.isCollapsed);
+}
+
+function openGroup(
+  group: CollapsedGroup,
+  start: PathNode,
+  openLists: ItemList[],
+  isNew = false
+): ItemList {
+  const { items } = group.current;
+  const list = { group, items, index: 0, start, results: [], isNew };
+  openLists.push(list);
+  return list;
+}
+
+function toIssueItem(item: CollapsedItem): IssueItem {
+  return 'messages' in item
+    ? { message: distinct(item.messages).join(' or '), path: item.path }
+    : item.current;
+}
+
+function distinct(messages: ReadonlyArray<string>): ReadonlyArray<string> {
+  // A set is slower for a few messages, but `objectStrict` can report thousands of unknown keys at one path.
+  return messages.length < 10
+    ? messages.filter((message, i) => messages.indexOf(message) === i)
+    : Array.from(new Set(messages));
 }
 
 /** @internal */
 export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
-  return (json: any) => {
+  return toPublicFn((json: any) => {
     const isObj = isPlainObject(json);
     // Each member receives the input with the earlier results applied, so it can still read keys that no earlier member declared.
     let memberInput = json;
     // The output is built from member results only, never from the input, so it cannot contain undeclared keys.
     let merged: unknown = undefined;
-    const allIssues: DecodingIssue[] = [];
+    let failure: NestedErr | undefined;
     for (let i = 0; i < decoders.length; i++) {
-      const result = decoders[i](memberInput);
+      const result = toNestedFn(decoders[i])(memberInput);
       if (result.isOk()) {
         merged = mergeResults(merged, result.value);
         if (isObj) {
@@ -425,14 +544,11 @@ export function allOfFn(decoders: ReadonlyArray<DecodeFn<any>>): DecodeFn<any> {
           memberInput = result.value;
         }
       } else {
-        appendIssues(allIssues, result.issues);
+        failure = addFailure(failure, result);
       }
     }
-    if (allIssues.length > 0) {
-      return err(allIssues);
-    }
-    return ok(merged);
-  };
+    return failure ?? ok(merged);
+  });
 }
 
 /**
@@ -524,9 +640,9 @@ export function discriminatedUnionFn(
   discriminant: string,
   mapping: Record<string, DecodeFn<any>>
 ): DecodeFn<any> {
-  return (json: any) => {
+  return toPublicFn((json: any) => {
     if (!isNonArrayObject(json)) {
-      return err(primitiveError(json, 'object'));
+      return rejectValue(json, 'a valid object');
     }
     const tag = json[discriminant];
     const decode = findVariant(mapping, tag);
@@ -541,6 +657,6 @@ export function discriminatedUnionFn(
         }
       ]);
     }
-    return decode(json);
-  };
+    return toNestedFn(decode)(json);
+  });
 }
